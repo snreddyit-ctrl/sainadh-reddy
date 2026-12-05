@@ -19,6 +19,7 @@ import { UserApprovalsModal } from './components/UserApprovalsModal';
 import { AuthScreen } from './components/AuthScreen';
 import { InactivityHandler } from './components/InactivityHandler';
 import { AppManagementScreen } from './components/AppManagementScreen';
+import { DayWiseSummaryScreen } from './components/DayWiseSummaryScreen';
 import { DeleteAllInvoicesModal } from './components/DeleteAllInvoicesModal';
 import { BulkDeletePaidModal } from './components/BulkDeletePaidModal';
 import dashboardForestBg from './assets/images/dashboard_forest_bg.jpg';
@@ -30,6 +31,7 @@ import {
   ActiveScreen,
   DashboardSummary,
   Invoice,
+  PaymentRecord,
   RootPendingSummary,
 } from './types';
 
@@ -46,6 +48,7 @@ function MainApp() {
 
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('home');
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [roots, setRoots] = useState<string[]>(DEFAULT_ROOTS);
 
   // Loading & Sync States
@@ -110,13 +113,15 @@ function MainApp() {
   const fetchFirestoreData = async (showLoadingSpinner = false) => {
     if (showLoadingSpinner) setIsLoading(true);
     try {
-      // 1. Fetch current invoices and roots from Firestore
-      const [firestoreInvoices, firestoreRoots] = await Promise.all([
+      // 1. Fetch current invoices, payments, and roots from Firestore
+      const [firestoreInvoices, firestorePayments, firestoreRoots] = await Promise.all([
         firestoreService.getInvoices(),
+        firestoreService.getPayments(),
         firestoreService.getRoots(),
       ]);
 
       setInvoices(firestoreInvoices);
+      setPayments(firestorePayments);
       // Ensure all roots from invoices are registered into Firestore roots collection
       const syncedRoots = await firestoreService.syncInvoiceRootsToCollection(firestoreInvoices);
       setRoots(syncedRoots.length > 0 ? syncedRoots : (firestoreRoots.length > 0 ? firestoreRoots : DEFAULT_ROOTS));
@@ -138,6 +143,11 @@ function MainApp() {
       setInvoices(liveInvoices);
     });
 
+    // Subscribe to live payments updates in Firestore
+    const unsubscribePayments = firestoreService.subscribePayments((livePayments) => {
+      setPayments(livePayments);
+    });
+
     // Subscribe to live roots updates in Firestore
     const unsubscribeRoots = firestoreService.subscribeRoots((liveRoots) => {
       setRoots(liveRoots);
@@ -157,6 +167,7 @@ function MainApp() {
 
     return () => {
       unsubscribe();
+      unsubscribePayments();
       unsubscribeRoots();
       unsubscribeUsers();
     };
@@ -232,13 +243,19 @@ function MainApp() {
   // Record Payment in Firestore
   const handleRecordPayment = async (
     billNo: string,
-    currentPayment: number
+    currentPayment: number,
+    paymentDate?: string
   ): Promise<{ success: boolean; message?: string }> => {
     if (!hasActionAccess('canRecordPayment')) {
       return { success: false, message: 'Permission denied: You are not authorized to record payments.' };
     }
     try {
-      const res = await firestoreService.addPayment(billNo, currentPayment, currentUser?.uid);
+      const res = await firestoreService.addPayment(
+        billNo,
+        currentPayment,
+        currentUser?.uid,
+        paymentDate
+      );
       if (res.success) {
         await fetchFirestoreData(false);
         return { success: true };
@@ -345,6 +362,9 @@ function MainApp() {
 
       if (firestoreRes.success) {
         setInvoices([]);
+        if (options.deletePayments) {
+          setPayments([]);
+        }
         setSelectedInvoice(null);
         return firestoreRes;
       }
@@ -682,6 +702,15 @@ function MainApp() {
                     setDownloadModalRoot(r || 'All');
                     setIsDownloadModalOpen(true);
                   }}
+                />
+              )}
+
+              {activeScreen === 'day_wise' && hasTabAccess('day_wise') && (
+                <DayWiseSummaryScreen
+                  invoices={invoices}
+                  payments={payments}
+                  roots={roots}
+                  onSelectInvoice={(inv) => setSelectedInvoice(inv)}
                 />
               )}
 

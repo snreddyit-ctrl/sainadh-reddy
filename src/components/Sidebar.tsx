@@ -14,6 +14,7 @@ import {
   UserCheck,
   RefreshCw,
   Sliders,
+  CalendarDays,
 } from 'lucide-react';
 import { ActiveScreen } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -58,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Clock,
       badge: pendingCount,
     },
+    { id: 'day_wise' as ActiveScreen, label: 'Day-wise Summary', icon: CalendarDays },
     { id: 'add_invoice' as ActiveScreen, label: 'Add Invoice', icon: PlusCircle },
     { id: 'add_payment' as ActiveScreen, label: 'Add Payment', icon: CreditCard },
     { id: 'root_pending' as ActiveScreen, label: 'Root-wise Pending', icon: Building2 },

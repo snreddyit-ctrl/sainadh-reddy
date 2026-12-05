@@ -143,3 +143,38 @@ export function calculateDueDays(dateString: string, referenceDate: Date = new D
   return Math.max(0, diffDays);
 }
 
+/**
+ * Normalize various date string formats (YYYY-MM-DD, ISO timestamps, DD/MM/YYYY) into canonical YYYY-MM-DD
+ */
+export function normalizeDateKey(dateString?: string | null): string {
+  if (!dateString || typeof dateString !== 'string') return '';
+  const trimmed = dateString.trim();
+  if (!trimmed) return '';
+
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  if (isoMatch) {
+    const year = isoMatch[1];
+    const month = isoMatch[2].padStart(2, '0');
+    const day = isoMatch[3].padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  const dmyMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    const day = dmyMatch[1].padStart(2, '0');
+    const month = dmyMatch[2].padStart(2, '0');
+    const year = dmyMatch[3];
+    return `${year}-${month}-${day}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const day = String(parsed.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  return '';
+}
+

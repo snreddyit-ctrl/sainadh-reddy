@@ -1,5 +1,14 @@
 import React from 'react';
-import { LayoutDashboard, Receipt, Clock, PlusCircle, CreditCard, Building2, Sliders } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Receipt,
+  Clock,
+  CalendarDays,
+  PlusCircle,
+  CreditCard,
+  Building2,
+  Sliders,
+} from 'lucide-react';
 import { ActiveScreen } from '../types';
 import { useAuth } from '../context/AuthContext';
 
@@ -22,6 +31,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'home' as ActiveScreen, label: 'Dashboard', icon: LayoutDashboard },
     { id: 'all_bills' as ActiveScreen, label: 'All Bills', icon: Receipt },
     { id: 'pending_bills' as ActiveScreen, label: 'Pending', icon: Clock, badge: pendingCount },
+    { id: 'day_wise' as ActiveScreen, label: 'Day-wise', icon: CalendarDays },
     { id: 'add_invoice' as ActiveScreen, label: 'Add Bill', icon: PlusCircle },
     { id: 'add_payment' as ActiveScreen, label: 'Payment', icon: CreditCard },
     { id: 'root_pending' as ActiveScreen, label: 'Roots', icon: Building2 },
@@ -35,7 +45,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200/80 shadow-md pb-safe lg:hidden">
-      <div className="max-w-lg mx-auto px-1 flex items-center justify-between">
+      <div className="max-w-lg mx-auto px-1 flex items-center justify-between overflow-x-auto no-scrollbar">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeScreen === item.id;
@@ -44,7 +54,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             <button
               key={item.id}
               onClick={() => onNavigate(item.id)}
-              className={`relative py-2 px-1 flex flex-col items-center justify-center transition-colors flex-1 min-w-0 cursor-pointer ${
+              className={`relative py-2 px-1.5 flex flex-col items-center justify-center transition-colors flex-1 min-w-[48px] shrink-0 cursor-pointer ${
                 isActive ? 'text-blue-700 font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >

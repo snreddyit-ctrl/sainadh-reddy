@@ -15,8 +15,9 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { Invoice, InvoiceStatus, UserPermissions, UserRole } from '../types';
+import { Invoice, InvoiceStatus, PaymentRecord, UserPermissions, UserRole } from '../types';
 import { resolveUserPermissions } from '../utils/permissions';
+import { getTodayDateString, normalizeDateKey } from '../utils/format';
 
 export const DEFAULT_ROOTS = [
   'CHOWTRA (CADBURY)',
@@ -477,10 +478,12 @@ export const firestoreService = {
     }
 
     const nowIso = new Date().toISOString();
+    const todayStr = getTodayDateString();
+    const resolvedBillDate = normalizeDateKey(data.billDate) || todayStr;
     const newInvoice: Invoice = {
       billNo: cleanBillNo,
       root: cleanRoot,
-      billDate: data.billDate || nowIso.split('T')[0],
+      billDate: resolvedBillDate,
       billAmount,
       amountPaid,
       amountPending,
@@ -502,7 +505,7 @@ export const firestoreService = {
         await addDoc(collection(db, PAYMENTS_COL), {
           billNo: cleanBillNo,
           amount: amountPaid,
-          paymentDate: data.billDate || nowIso.split('T')[0],
+          paymentDate: resolvedBillDate,
           paymentMode: 'Cash',
           root: cleanRoot,
           notes: 'Initial invoice payment',
@@ -518,10 +521,83 @@ export const firestoreService = {
     }
   },
 
+  async getPayments(): Promise<PaymentRecord[]> {
+    try {
+      const snap = await getDocs(collection(db, PAYMENTS_COL));
+      const payments: PaymentRecord[] = [];
+      snap.forEach((d) => {
+        const data = d.data() as any;
+        const amount = Number(data.amount) || 0;
+        if (amount <= 0) return;
+        const paymentDate =
+          normalizeDateKey(data.paymentDate || data.date || data.createdAt) || getTodayDateString();
+        payments.push({
+          id: d.id,
+          billNo: String(data.billNo || '').trim(),
+          amount,
+          paymentDate,
+          paymentMode: String(data.paymentMode || 'Cash'),
+          root: String(data.root || '').trim(),
+          notes: data.notes || '',
+          createdAt: data.createdAt || undefined,
+        });
+      });
+
+      payments.sort((a, b) => {
+        const dateCmp = b.paymentDate.localeCompare(a.paymentDate);
+        if (dateCmp !== 0) return dateCmp;
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+
+      return payments;
+    } catch (err) {
+      console.error('Firestore getPayments failed:', err);
+      return [];
+    }
+  },
+
+  subscribePayments(callback: (payments: PaymentRecord[]) => void): () => void {
+    return onSnapshot(
+      collection(db, PAYMENTS_COL),
+      (snap) => {
+        const payments: PaymentRecord[] = [];
+        snap.forEach((d) => {
+          const data = d.data() as any;
+          const amount = Number(data.amount) || 0;
+          if (amount <= 0) return;
+          const paymentDate =
+            normalizeDateKey(data.paymentDate || data.date || data.createdAt) || getTodayDateString();
+          payments.push({
+            id: d.id,
+            billNo: String(data.billNo || '').trim(),
+            amount,
+            paymentDate,
+            paymentMode: String(data.paymentMode || 'Cash'),
+            root: String(data.root || '').trim(),
+            notes: data.notes || '',
+            createdAt: data.createdAt || undefined,
+          });
+        });
+
+        payments.sort((a, b) => {
+          const dateCmp = b.paymentDate.localeCompare(a.paymentDate);
+          if (dateCmp !== 0) return dateCmp;
+          return (b.createdAt || '').localeCompare(a.createdAt || '');
+        });
+
+        callback(payments);
+      },
+      (err) => {
+        console.error('Firestore payments snapshot error:', err);
+      }
+    );
+  },
+
   async addPayment(
     billNo: string,
     currentPayment: number,
-    userId?: string
+    userId?: string,
+    paymentDate?: string
   ): Promise<{ success: boolean; data?: Invoice; message?: string }> {
     const cleanBillNo = String(billNo || '').trim();
     const numPayment = Math.max(0, Number(currentPayment) || 0);
@@ -554,6 +630,8 @@ export const firestoreService = {
       }
 
       const nowIso = new Date().toISOString();
+      const todayStr = getTodayDateString();
+      const resolvedPaymentDate = normalizeDateKey(paymentDate) || todayStr;
 
       await updateDoc(targetDoc.ref, {
         amountPaid: newPaid,
@@ -566,7 +644,7 @@ export const firestoreService = {
       await addDoc(collection(db, PAYMENTS_COL), {
         billNo: cleanBillNo,
         amount: numPayment,
-        paymentDate: nowIso.split('T')[0],
+        paymentDate: resolvedPaymentDate,
         paymentMode: 'Cash',
         root: invData.root || '',
         createdAt: nowIso,
@@ -576,7 +654,7 @@ export const firestoreService = {
       const updatedInvoice: Invoice = {
         billNo: cleanBillNo,
         root: invData.root || '',
-        billDate: invData.billDate || invData.date || nowIso.split('T')[0],
+        billDate: invData.billDate || invData.date || todayStr,
         billAmount: totalBill,
         amountPaid: newPaid,
         amountPending: newPending,

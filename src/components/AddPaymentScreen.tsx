@@ -1,13 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { CreditCard, CheckCircle2, AlertCircle, Search, AlertTriangle, Hash } from 'lucide-react';
+import { CreditCard, CheckCircle2, AlertCircle, Search, AlertTriangle, Calendar } from 'lucide-react';
 import { Invoice } from '../types';
-import { calculateInvoiceCalculations, formatCurrency } from '../utils/format';
+import {
+  calculateInvoiceCalculations,
+  formatCurrency,
+  formatDate,
+  getTodayDateString,
+} from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 
 interface AddPaymentScreenProps {
   invoices: Invoice[];
   initialBillNo?: string;
-  onRecordPayment: (billNo: string, currentPayment: number) => Promise<{ success: boolean; message?: string }>;
+  onRecordPayment: (
+    billNo: string,
+    currentPayment: number,
+    paymentDate?: string
+  ) => Promise<{ success: boolean; message?: string }>;
   onNavigateToBills?: () => void;
 }
 
@@ -23,6 +32,7 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
   const [selectedBillNo, setSelectedBillNo] = useState(initialBillNo || '');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPayment, setCurrentPayment] = useState('');
+  const [paidOnDate, setPaidOnDate] = useState(getTodayDateString());
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showOverpayWarning, setShowOverpayWarning] = useState(false);
@@ -31,6 +41,7 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
   const [paymentReceiptInfo, setPaymentReceiptInfo] = useState<{
     billNo: string;
     paidNow: number;
+    paidDate: string;
     totalPaid: number;
     pending: number;
     status: string;
@@ -90,6 +101,11 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
       return;
     }
 
+    if (!paidOnDate) {
+      setErrorMessage('Please select a Paid On date.');
+      return;
+    }
+
     // Check if overpaying pending balance
     if (numCurrentPayment > previousPending && !showOverpayWarning) {
       setShowOverpayWarning(true);
@@ -101,17 +117,19 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
     setSuccessMessage(null);
 
     try {
-      const res = await onRecordPayment(matchedInvoice.billNo, numCurrentPayment);
+      const res = await onRecordPayment(matchedInvoice.billNo, numCurrentPayment, paidOnDate);
       if (res.success) {
         setSuccessMessage('Payment recorded successfully.');
         setPaymentReceiptInfo({
           billNo: matchedInvoice.billNo,
           paidNow: numCurrentPayment,
+          paidDate: paidOnDate,
           totalPaid: newAmountPaid,
           pending: newAmountPending,
           status: newStatus,
         });
         setCurrentPayment('');
+        setPaidOnDate(getTodayDateString());
         setShowOverpayWarning(false);
       } else {
         setErrorMessage(res.message || 'Failed to record payment.');
@@ -156,6 +174,12 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
             <div className="flex justify-between">
               <span className="text-slate-600">Payment Added:</span>
               <span className="font-bold text-emerald-700">+{formatCurrency(paymentReceiptInfo.paidNow)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-600">Paid On Date:</span>
+              <span className="font-bold text-slate-900">
+                {formatDate(paymentReceiptInfo.paidDate) || paymentReceiptInfo.paidDate}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600">Total Paid So Far:</span>
@@ -295,23 +319,46 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
             </div>
           )}
 
-          {/* Current Payment Input */}
-          <div>
-            <label htmlFor="currentPayment" className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-              Payment Amount <span className="text-red-500">*</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3 top-2.5 text-slate-400 font-bold text-sm">₹</span>
-              <input
-                id="currentPayment"
-                type="text"
-                inputMode="decimal"
-                value={currentPayment}
-                onChange={handlePaymentChange}
-                placeholder="Enter amount"
-                className="w-full pl-7 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
-                required
-              />
+          {/* Current Payment & Paid On Date */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="currentPayment" className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                Payment Amount <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-2.5 text-slate-400 font-bold text-sm">₹</span>
+                <input
+                  id="currentPayment"
+                  type="text"
+                  inputMode="decimal"
+                  value={currentPayment}
+                  onChange={handlePaymentChange}
+                  placeholder="Enter amount"
+                  className="w-full pl-7 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="paidOnDate" className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                Paid On Date <span className="text-red-500">*</span>
+              </label>
+              <div className="relative">
+                <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                <input
+                  id="paidOnDate"
+                  type="date"
+                  value={paidOnDate}
+                  onChange={(e) => {
+                    setPaidOnDate(e.target.value);
+                    setErrorMessage(null);
+                    setSuccessMessage(null);
+                  }}
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100"
+                  required
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -329,7 +376,7 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
                 <span className="font-medium">{formatCurrency(previousPaid)}</span>
               </div>
               <div className="flex justify-between items-center text-emerald-400 font-semibold">
-                <span>+ Payment Today:</span>
+                <span>+ Payment ({formatDate(paidOnDate) || 'Paid On'}):</span>
                 <span>+{formatCurrency(numCurrentPayment)}</span>
               </div>
               <div className="flex justify-between items-center text-white font-bold pt-1 border-t border-slate-800">

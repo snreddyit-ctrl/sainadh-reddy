@@ -27,6 +27,17 @@ export interface PaymentTransaction {
   notes?: string;
 }
 
+export interface PaymentRecord {
+  id: string;
+  billNo: string;
+  amount: number;
+  paymentDate: string; // YYYY-MM-DD
+  paymentMode?: string;
+  root?: string;
+  notes?: string;
+  createdAt?: string;
+}
+
 export interface RootPendingSummary {
   root: string;
   pendingAmount: number;
@@ -74,6 +85,7 @@ export interface UserTabPermissions {
   home: boolean;
   all_bills: boolean;
   pending_bills: boolean;
+  day_wise: boolean;
   add_invoice: boolean;
   add_payment: boolean;
   root_pending: boolean;
@@ -101,6 +113,7 @@ export type ActiveScreen =
   | 'home'
   | 'all_bills'
   | 'pending_bills'
+  | 'day_wise'
   | 'add_invoice'
   | 'add_payment'
   | 'dashboard'
