@@ -1,6 +1,7 @@
 import React from 'react';
 import { LayoutDashboard, Receipt, Clock, PlusCircle, CreditCard, Building2, Sliders } from 'lucide-react';
 import { ActiveScreen } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface BottomNavProps {
   activeScreen: ActiveScreen;
@@ -15,6 +16,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   pendingCount,
   pendingApprovalsCount = 0,
 }) => {
+  const { isAdmin, hasTabAccess } = useAuth();
+
   const navItems = [
     { id: 'home' as ActiveScreen, label: 'Dashboard', icon: LayoutDashboard },
     { id: 'all_bills' as ActiveScreen, label: 'All Bills', icon: Receipt },
@@ -22,8 +25,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'add_invoice' as ActiveScreen, label: 'Add Bill', icon: PlusCircle },
     { id: 'add_payment' as ActiveScreen, label: 'Payment', icon: CreditCard },
     { id: 'root_pending' as ActiveScreen, label: 'Roots', icon: Building2 },
-    { id: 'app_management' as ActiveScreen, label: 'App Mgmt', icon: Sliders, badge: pendingApprovalsCount },
-  ];
+    {
+      id: 'app_management' as ActiveScreen,
+      label: 'App Mgmt',
+      icon: Sliders,
+      badge: isAdmin ? pendingApprovalsCount : 0,
+    },
+  ].filter((item) => hasTabAccess(item.id));
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200/80 shadow-md pb-safe lg:hidden">

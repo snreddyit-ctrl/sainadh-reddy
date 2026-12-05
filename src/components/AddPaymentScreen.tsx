@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { CreditCard, CheckCircle2, AlertCircle, Search, AlertTriangle, Hash } from 'lucide-react';
 import { Invoice } from '../types';
 import { calculateInvoiceCalculations, formatCurrency } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 interface AddPaymentScreenProps {
   invoices: Invoice[];
@@ -16,6 +17,9 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
   onRecordPayment,
   onNavigateToBills,
 }) => {
+  const { hasActionAccess } = useAuth();
+  const canRecordPayment = hasActionAccess('canRecordPayment');
+
   const [selectedBillNo, setSelectedBillNo] = useState(initialBillNo || '');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPayment, setCurrentPayment] = useState('');
@@ -362,11 +366,17 @@ export const AddPaymentScreen: React.FC<AddPaymentScreenProps> = ({
           </div>
         )}
 
+        {!canRecordPayment && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+            You do not have permission to record customer payments. Please contact your administrator.
+          </div>
+        )}
+
         {/* Record Payment Button */}
         <button
           type="submit"
           id="record-payment-btn"
-          disabled={isSubmitting || !selectedBillNo || numCurrentPayment <= 0}
+          disabled={isSubmitting || !canRecordPayment || !selectedBillNo || numCurrentPayment <= 0}
           className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-emerald-100 transition-all active:scale-95 uppercase tracking-wide text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting ? (

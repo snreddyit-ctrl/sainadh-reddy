@@ -25,6 +25,7 @@ import dashboardForestBg from './assets/images/dashboard_forest_bg.jpg';
 import { AuthProvider, useAuth, MASTER_ADMIN_EMAIL } from './context/AuthContext';
 import { firestoreService, DEFAULT_ROOTS } from './services/firestoreService';
 import { api } from './services/api';
+import { getFirstAllowedScreen } from './utils/permissions';
 import {
   ActiveScreen,
   DashboardSummary,
@@ -33,7 +34,15 @@ import {
 } from './types';
 
 function MainApp() {
-  const { currentUser, userProfile, loading: authLoading } = useAuth();
+  const {
+    currentUser,
+    loading: authLoading,
+    isAdmin,
+    permissions,
+    hasTabAccess,
+    hasActionAccess,
+    logout,
+  } = useAuth();
 
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('home');
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -57,8 +66,45 @@ function MainApp() {
   const [isDeleteAllInvoicesModalOpen, setIsDeleteAllInvoicesModalOpen] = useState(false);
   const [isBulkDeletePaidModalOpen, setIsBulkDeletePaidModalOpen] = useState(false);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const [actionErrorBanner, setActionErrorBanner] = useState<string | null>(null);
 
-  const isAdmin = userProfile?.role === 'admin' || (currentUser?.email || '').toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase();
+  const firstAllowedTab = getFirstAllowedScreen(permissions, isAdmin);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!hasTabAccess(activeScreen) && firstAllowedTab && firstAllowedTab !== activeScreen) {
+      setActiveScreen(firstAllowedTab);
+    }
+  }, [currentUser, activeScreen, hasTabAccess, firstAllowedTab]);
+
+  // Close restricted modals immediately if admin revokes a permission live
+  useEffect(() => {
+    if (!isAdmin && isApprovalsModalOpen) setIsApprovalsModalOpen(false);
+    if (!hasActionAccess('canManageRoots') && isRootsModalOpen) setIsRootsModalOpen(false);
+    if (!hasActionAccess('canExportReports')) {
+      if (isExportCenterOpen) setIsExportCenterOpen(false);
+      if (isDownloadModalOpen) setIsDownloadModalOpen(false);
+    }
+    if (!hasActionAccess('canDeleteAllInvoices') && isDeleteAllInvoicesModalOpen) {
+      setIsDeleteAllInvoicesModalOpen(false);
+    }
+    if (!hasActionAccess('canBulkDeletePaid') && isBulkDeletePaidModalOpen) {
+      setIsBulkDeletePaidModalOpen(false);
+    }
+    if (!hasActionAccess('canDeleteInvoice') && deleteTarget) {
+      setDeleteTarget(null);
+    }
+  }, [
+    isAdmin,
+    hasActionAccess,
+    isApprovalsModalOpen,
+    isRootsModalOpen,
+    isExportCenterOpen,
+    isDownloadModalOpen,
+    isDeleteAllInvoicesModalOpen,
+    isBulkDeletePaidModalOpen,
+    deleteTarget,
+  ]);
 
   // Fetch / Sync data from Firebase Firestore
   const fetchFirestoreData = async (showLoadingSpinner = false) => {
@@ -160,6 +206,9 @@ function MainApp() {
     billAmount: number;
     amountPaid: number;
   }): Promise<{ success: boolean; message?: string }> => {
+    if (!hasActionAccess('canAddInvoice')) {
+      return { success: false, message: 'Permission denied: You are not authorized to add invoices.' };
+    }
     try {
       const res = await firestoreService.addInvoice({
         ...invoiceData,
@@ -168,7 +217,9 @@ function MainApp() {
 
       if (res.success) {
         await fetchFirestoreData(false);
-        setActiveScreen('all_bills');
+        if (hasTabAccess('all_bills')) {
+          setActiveScreen('all_bills');
+        }
         return { success: true };
       }
       return { success: false, message: res.message || 'Failed to save invoice to Firebase' };
@@ -183,6 +234,9 @@ function MainApp() {
     billNo: string,
     currentPayment: number
   ): Promise<{ success: boolean; message?: string }> => {
+    if (!hasActionAccess('canRecordPayment')) {
+      return { success: false, message: 'Permission denied: You are not authorized to record payments.' };
+    }
     try {
       const res = await firestoreService.addPayment(billNo, currentPayment, currentUser?.uid);
       if (res.success) {
@@ -198,6 +252,10 @@ function MainApp() {
 
   // Update existing invoice in Firestore
   const handleUpdateInvoice = async (billNo: string, data: Partial<Invoice>): Promise<boolean> => {
+    if (!hasActionAccess('canEditInvoice')) {
+      setActionErrorBanner('Permission denied: You are not authorized to edit invoices.');
+      return false;
+    }
     try {
       const res = await firestoreService.updateInvoice(billNo, data);
       if (res.success && res.data) {
@@ -217,6 +275,11 @@ function MainApp() {
   // Delete invoice in Firestore
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
+    if (!hasActionAccess('canDeleteInvoice')) {
+      setDeleteTarget(null);
+      setActionErrorBanner('Permission denied: You are not authorized to delete invoices.');
+      return;
+    }
     setIsDeleting(true);
     try {
       const [res] = await Promise.all([
@@ -228,11 +291,13 @@ function MainApp() {
         setSelectedInvoice(null);
         setDeleteTarget(null);
       } else {
-        alert(res.message || 'Failed to delete invoice from Firebase');
+        setActionErrorBanner(res.message || 'Failed to delete invoice from Firebase');
+        setDeleteTarget(null);
       }
     } catch (err) {
       console.error('Failed to delete invoice:', err);
-      alert('Failed to delete invoice. Please try again.');
+      setActionErrorBanner('Failed to delete invoice. Please try again.');
+      setDeleteTarget(null);
     } finally {
       setIsDeleting(false);
     }
@@ -242,6 +307,9 @@ function MainApp() {
   const handleBulkDeleteInvoices = async (
     billNumbers: string[]
   ): Promise<{ success: boolean; count: number; message?: string }> => {
+    if (!hasActionAccess('canBulkDeletePaid')) {
+      return { success: false, count: 0, message: 'Permission denied: You are not authorized to bulk delete invoices.' };
+    }
     if (!billNumbers.length) return { success: true, count: 0 };
     try {
       const [res] = await Promise.all([
@@ -266,6 +334,9 @@ function MainApp() {
   const handleDeleteAllInvoices = async (options: {
     deletePayments: boolean;
   }): Promise<{ success: boolean; count: number; paymentsCount?: number; message?: string }> => {
+    if (!hasActionAccess('canDeleteAllInvoices')) {
+      return { success: false, count: 0, message: 'Permission denied: Admin authorization required to purge database.' };
+    }
     try {
       const [firestoreRes] = await Promise.all([
         firestoreService.deleteAllInvoices(options),
@@ -286,6 +357,7 @@ function MainApp() {
 
   // Root management in Firestore
   const handleAddNewRoot = async (newRoot: string): Promise<boolean> => {
+    if (!hasActionAccess('canManageRoots')) return false;
     try {
       const res = await firestoreService.addRoot(newRoot);
       if (res.success && res.data) {
@@ -300,6 +372,7 @@ function MainApp() {
   };
 
   const handleUpdateRoot = async (oldName: string, newName: string): Promise<boolean> => {
+    if (!hasActionAccess('canManageRoots')) return false;
     try {
       const res = await firestoreService.updateRoot(oldName, newName);
       if (res.success && res.data) {
@@ -318,6 +391,7 @@ function MainApp() {
     rootName: string,
     options?: DeleteRootOptions
   ): Promise<boolean> => {
+    if (!hasActionAccess('canManageRoots')) return false;
     try {
       const res = await firestoreService.deleteRoot(rootName, options);
       if (res.success && res.data) {
@@ -334,6 +408,7 @@ function MainApp() {
   };
 
   const handleDeleteUnusedRoots = async (): Promise<boolean> => {
+    if (!hasActionAccess('canManageRoots')) return false;
     try {
       const res = await firestoreService.deleteUnusedRoots(invoices);
       if (res.success && res.data) {
@@ -436,8 +511,20 @@ function MainApp() {
 
   // Quick Pay from cards
   const handleQuickPayment = (billNo: string) => {
+    if (!hasActionAccess('canRecordPayment')) return;
     setPaymentInitialBillNo(billNo);
-    setActiveScreen('add_payment');
+    if (hasTabAccess('add_payment')) {
+      setActiveScreen('add_payment');
+    }
+  };
+
+  const handleProtectedNavigate = (screen: ActiveScreen) => {
+    if (!hasTabAccess(screen)) return;
+    if (screen === 'add_payment') {
+      setPaymentInitialBillNo('');
+    }
+    setActiveScreen(screen);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const pendingCount = dashboardSummary.pendingBillsCount + dashboardSummary.partPaidBillsCount;
@@ -480,23 +567,21 @@ function MainApp() {
       <div className="relative z-10 hidden lg:block">
         <Sidebar
           activeScreen={activeScreen}
-          onNavigate={(screen) => {
-            if (screen === 'add_payment') {
-              setPaymentInitialBillNo('');
-            }
-            setActiveScreen(screen);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
+          onNavigate={handleProtectedNavigate}
           isSyncing={isSyncing}
           onSync={handleForceSync}
           onOpenFirebaseModal={() => setIsFirebaseModalOpen(true)}
-          onOpenManageRoots={() => setIsRootsModalOpen(true)}
-          onOpenDownloadModal={() => {
-            setDownloadModalRoot('All');
-            setIsDownloadModalOpen(true);
-          }}
-          onOpenExportCenter={() => setIsExportCenterOpen(true)}
-          onOpenApprovalsModal={() => setIsApprovalsModalOpen(true)}
+          onOpenManageRoots={hasActionAccess('canManageRoots') ? () => setIsRootsModalOpen(true) : undefined}
+          onOpenDownloadModal={
+            hasActionAccess('canExportReports')
+              ? () => {
+                  setDownloadModalRoot('All');
+                  setIsDownloadModalOpen(true);
+                }
+              : undefined
+          }
+          onOpenExportCenter={hasActionAccess('canExportReports') ? () => setIsExportCenterOpen(true) : undefined}
+          onOpenApprovalsModal={isAdmin ? () => setIsApprovalsModalOpen(true) : undefined}
           pendingApprovalsCount={pendingApprovalsCount}
           pendingCount={pendingCount}
         />
@@ -509,107 +594,138 @@ function MainApp() {
           isSyncing={isSyncing}
           onSync={handleForceSync}
           onOpenFirebaseModal={() => setIsFirebaseModalOpen(true)}
-          onOpenExportCenter={() => setIsExportCenterOpen(true)}
-          onOpenApprovalsModal={() => setIsApprovalsModalOpen(true)}
+          onOpenExportCenter={() => hasActionAccess('canExportReports') && setIsExportCenterOpen(true)}
+          onOpenApprovalsModal={() => isAdmin && setIsApprovalsModalOpen(true)}
           pendingApprovalsCount={pendingApprovalsCount}
         />
 
         {/* Dynamic Screen View */}
         <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8">
-          {isLoading && invoices.length === 0 ? (
+          {actionErrorBanner && (
+            <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold flex items-center justify-between">
+              <span>{actionErrorBanner}</span>
+              <button
+                type="button"
+                onClick={() => setActionErrorBanner(null)}
+                className="underline text-red-700 hover:text-red-900 ml-3"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {firstAllowedTab === null ? (
+            <div className="bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200 shadow-sm p-8 text-center max-w-md mx-auto mt-12 space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto font-bold text-lg">
+                !
+              </div>
+              <h2 className="text-lg font-bold text-slate-900">No App Tabs Assigned</h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Your account (<strong>{currentUser.email}</strong>) currently has no enabled tabs. Please ask the administrator ({MASTER_ADMIN_EMAIL}) to grant tab access for your account.
+              </p>
+              <button
+                type="button"
+                onClick={logout}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors"
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : isLoading && invoices.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 space-y-3">
               <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
               <p className="text-sm font-semibold text-slate-500">Connecting to Firebase Cloud Firestore...</p>
             </div>
           ) : (
             <>
-              {activeScreen === 'home' && (
+              {activeScreen === 'home' && hasTabAccess('home') && (
                 <HomeScreen
                   summary={dashboardSummary}
                   recentInvoices={invoices}
-                  onNavigate={(screen) => setActiveScreen(screen)}
+                  onNavigate={handleProtectedNavigate}
                   onSelectInvoice={(inv) => setSelectedInvoice(inv)}
                   onQuickPayment={handleQuickPayment}
                   onOpenDownloadModal={(r) => {
+                    if (!hasActionAccess('canExportReports')) return;
                     setDownloadModalRoot(r || 'All');
                     setIsDownloadModalOpen(true);
                   }}
-                  onOpenExportCenter={() => setIsExportCenterOpen(true)}
-                  onOpenManageRoots={() => setIsRootsModalOpen(true)}
+                  onOpenExportCenter={() => hasActionAccess('canExportReports') && setIsExportCenterOpen(true)}
+                  onOpenManageRoots={() => hasActionAccess('canManageRoots') && setIsRootsModalOpen(true)}
                 />
               )}
 
-              {activeScreen === 'all_bills' && (
+              {activeScreen === 'all_bills' && hasTabAccess('all_bills') && (
                 <AllBillsScreen
                   invoices={invoices}
                   roots={roots}
                   onSelectInvoice={(inv) => setSelectedInvoice(inv)}
                   onQuickPayment={handleQuickPayment}
-                  onNavigateToAddInvoice={() => {
-                    setActiveScreen('add_invoice');
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
+                  onNavigateToAddInvoice={() => handleProtectedNavigate('add_invoice')}
                   onBulkDeletePaid={handleBulkDeleteInvoices}
                   onOpenDownloadModal={(r) => {
+                    if (!hasActionAccess('canExportReports')) return;
                     setDownloadModalRoot(r || 'All');
                     setIsDownloadModalOpen(true);
                   }}
                 />
               )}
 
-              {activeScreen === 'pending_bills' && (
+              {activeScreen === 'pending_bills' && hasTabAccess('pending_bills') && (
                 <PendingBillsScreen
                   invoices={invoices}
                   roots={roots}
                   onSelectInvoice={(inv) => setSelectedInvoice(inv)}
                   onQuickPayment={handleQuickPayment}
                   onOpenDownloadModal={(r) => {
+                    if (!hasActionAccess('canExportReports')) return;
                     setDownloadModalRoot(r || 'All');
                     setIsDownloadModalOpen(true);
                   }}
                 />
               )}
 
-              {activeScreen === 'add_invoice' && (
+              {activeScreen === 'add_invoice' && hasTabAccess('add_invoice') && (
                 <AddInvoiceScreen
                   roots={roots}
                   existingInvoices={invoices}
                   onSaveInvoice={handleSaveInvoice}
                   onAddNewRoot={handleAddNewRoot}
-                  onNavigateToBills={() => setActiveScreen('all_bills')}
-                  onOpenManageRoots={() => setIsRootsModalOpen(true)}
+                  onNavigateToBills={() => handleProtectedNavigate('all_bills')}
+                  onOpenManageRoots={() => hasActionAccess('canManageRoots') && setIsRootsModalOpen(true)}
                 />
               )}
 
-              {activeScreen === 'add_payment' && (
+              {activeScreen === 'add_payment' && hasTabAccess('add_payment') && (
                 <AddPaymentScreen
                   invoices={invoices}
                   initialBillNo={paymentInitialBillNo}
                   onRecordPayment={handleRecordPayment}
-                  onNavigateToBills={() => setActiveScreen('all_bills')}
+                  onNavigateToBills={() => handleProtectedNavigate('all_bills')}
                 />
               )}
 
-              {activeScreen === 'dashboard' && (
+              {activeScreen === 'dashboard' && hasTabAccess('dashboard') && (
                 <DashboardScreen summary={dashboardSummary} />
               )}
 
-              {activeScreen === 'root_pending' && (
+              {activeScreen === 'root_pending' && hasTabAccess('root_pending') && (
                 <RootPendingScreen
                   rootPendingList={dashboardSummary.rootPending}
                   invoices={invoices}
-                  onBack={() => setActiveScreen('home')}
+                  onBack={() => handleProtectedNavigate(firstAllowedTab || 'home')}
                   onSelectInvoice={(inv) => setSelectedInvoice(inv)}
                   onQuickPayment={handleQuickPayment}
-                  onOpenManageRoots={() => setIsRootsModalOpen(true)}
+                  onOpenManageRoots={() => hasActionAccess('canManageRoots') && setIsRootsModalOpen(true)}
                   onOpenDownloadModal={(r) => {
+                    if (!hasActionAccess('canExportReports')) return;
                     setDownloadModalRoot(r || 'All');
                     setIsDownloadModalOpen(true);
                   }}
                 />
               )}
 
-              {activeScreen === 'app_management' && (
+              {activeScreen === 'app_management' && hasTabAccess('app_management') && (
                 <AppManagementScreen
                   invoices={invoices}
                   roots={roots}
@@ -617,19 +733,24 @@ function MainApp() {
                   isSyncing={isSyncing}
                   onSync={handleForceSync}
                   onOpenFirebaseModal={() => setIsFirebaseModalOpen(true)}
-                  onOpenExportCenter={() => setIsExportCenterOpen(true)}
-                  onOpenManageRoots={() => setIsRootsModalOpen(true)}
-                  onOpenApprovalsModal={() => setIsApprovalsModalOpen(true)}
+                  onOpenExportCenter={() => hasActionAccess('canExportReports') && setIsExportCenterOpen(true)}
+                  onOpenManageRoots={() => hasActionAccess('canManageRoots') && setIsRootsModalOpen(true)}
+                  onOpenApprovalsModal={() => isAdmin && setIsApprovalsModalOpen(true)}
                   onOpenDownloadModal={(r) => {
+                    if (!hasActionAccess('canExportReports')) return;
                     setDownloadModalRoot(r || 'All');
                     setIsDownloadModalOpen(true);
                   }}
-                  onOpenBulkDeletePaid={() => {
-                    setIsBulkDeletePaidModalOpen(true);
-                  }}
-                  onOpenDeleteAllInvoices={() => {
-                    setIsDeleteAllInvoicesModalOpen(true);
-                  }}
+                  onOpenBulkDeletePaid={
+                    hasActionAccess('canBulkDeletePaid')
+                      ? () => setIsBulkDeletePaidModalOpen(true)
+                      : undefined
+                  }
+                  onOpenDeleteAllInvoices={
+                    hasActionAccess('canDeleteAllInvoices')
+                      ? () => setIsDeleteAllInvoicesModalOpen(true)
+                      : undefined
+                  }
                 />
               )}
             </>
@@ -640,13 +761,7 @@ function MainApp() {
       {/* Mobile Bottom Nav */}
       <BottomNav
         activeScreen={activeScreen}
-        onNavigate={(screen) => {
-          if (screen === 'add_payment') {
-            setPaymentInitialBillNo('');
-          }
-          setActiveScreen(screen);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onNavigate={handleProtectedNavigate}
         pendingCount={pendingCount}
         pendingApprovalsCount={pendingApprovalsCount}
       />
@@ -662,48 +777,60 @@ function MainApp() {
           handleQuickPayment(billNo);
         }}
         onUpdateInvoice={handleUpdateInvoice}
-        onDeleteRequest={(inv) => setDeleteTarget(inv)}
+        onDeleteRequest={(inv) => {
+          if (hasActionAccess('canDeleteInvoice')) {
+            setDeleteTarget(inv);
+          }
+        }}
       />
 
       {/* Delete Confirmation Popup */}
-      <DeleteConfirmDialog
-        isOpen={Boolean(deleteTarget)}
-        title="Delete Invoice Confirmation"
-        message="Are you sure you want to delete this invoice from Firebase?"
-        billNo={deleteTarget?.billNo}
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteTarget(null)}
-        isDeleting={isDeleting}
-      />
+      {hasActionAccess('canDeleteInvoice') && (
+        <DeleteConfirmDialog
+          isOpen={Boolean(deleteTarget)}
+          title="Delete Invoice Confirmation"
+          message="Are you sure you want to delete this invoice from Firebase?"
+          billNo={deleteTarget?.billNo}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setDeleteTarget(null)}
+          isDeleting={isDeleting}
+        />
+      )}
 
       {/* Manage Roots Modal */}
-      <ManageRootsModal
-        isOpen={isRootsModalOpen}
-        onClose={() => setIsRootsModalOpen(false)}
-        roots={roots}
-        invoices={invoices}
-        onAddNewRoot={handleAddNewRoot}
-        onUpdateRoot={handleUpdateRoot}
-        onDeleteRoot={handleDeleteRoot}
-        onDeleteUnusedRoots={handleDeleteUnusedRoots}
-      />
+      {hasActionAccess('canManageRoots') && (
+        <ManageRootsModal
+          isOpen={isRootsModalOpen}
+          onClose={() => setIsRootsModalOpen(false)}
+          roots={roots}
+          invoices={invoices}
+          onAddNewRoot={handleAddNewRoot}
+          onUpdateRoot={handleUpdateRoot}
+          onDeleteRoot={handleDeleteRoot}
+          onDeleteUnusedRoots={handleDeleteUnusedRoots}
+        />
+      )}
 
       {/* Download Root-Wise Pending Bills Modal */}
-      <DownloadPendingBillsModal
-        isOpen={isDownloadModalOpen}
-        onClose={() => setIsDownloadModalOpen(false)}
-        roots={roots}
-        invoices={invoices}
-        defaultRoot={downloadModalRoot}
-      />
+      {hasActionAccess('canExportReports') && (
+        <DownloadPendingBillsModal
+          isOpen={isDownloadModalOpen}
+          onClose={() => setIsDownloadModalOpen(false)}
+          roots={roots}
+          invoices={invoices}
+          defaultRoot={downloadModalRoot}
+        />
+      )}
 
       {/* Export & Download Center Modal */}
-      <ExportCenterModal
-        isOpen={isExportCenterOpen}
-        onClose={() => setIsExportCenterOpen(false)}
-        invoices={invoices}
-        roots={roots}
-      />
+      {hasActionAccess('canExportReports') && (
+        <ExportCenterModal
+          isOpen={isExportCenterOpen}
+          onClose={() => setIsExportCenterOpen(false)}
+          invoices={invoices}
+          roots={roots}
+        />
+      )}
 
       {/* Firebase Cloud Database Status Modal */}
       <FirebaseStatusModal
@@ -714,33 +841,39 @@ function MainApp() {
         onRefresh={handleForceSync}
       />
 
-      {/* Admin User Approvals Modal */}
-      <UserApprovalsModal
-        isOpen={isApprovalsModalOpen}
-        onClose={() => setIsApprovalsModalOpen(false)}
-        pendingCount={pendingApprovalsCount}
-        onRefreshPendingCount={async () => {
-          const list = await firestoreService.getPendingApprovals();
-          setPendingApprovalsCount(list.length);
-        }}
-      />
+      {/* Admin User Approvals & Access Control Modal */}
+      {isAdmin && (
+        <UserApprovalsModal
+          isOpen={isApprovalsModalOpen}
+          onClose={() => setIsApprovalsModalOpen(false)}
+          pendingCount={pendingApprovalsCount}
+          onRefreshPendingCount={async () => {
+            const list = await firestoreService.getPendingApprovals();
+            setPendingApprovalsCount(list.length);
+          }}
+        />
+      )}
 
       {/* Delete All Invoices From Database Confirmation Modal */}
-      <DeleteAllInvoicesModal
-        isOpen={isDeleteAllInvoicesModalOpen}
-        onClose={() => setIsDeleteAllInvoicesModalOpen(false)}
-        invoices={invoices}
-        onConfirmDeleteAll={handleDeleteAllInvoices}
-      />
+      {hasActionAccess('canDeleteAllInvoices') && (
+        <DeleteAllInvoicesModal
+          isOpen={isDeleteAllInvoicesModalOpen}
+          onClose={() => setIsDeleteAllInvoicesModalOpen(false)}
+          invoices={invoices}
+          onConfirmDeleteAll={handleDeleteAllInvoices}
+        />
+      )}
 
       {/* Bulk Delete Settled Paid Bills Modal */}
-      <BulkDeletePaidModal
-        isOpen={isBulkDeletePaidModalOpen}
-        onClose={() => setIsBulkDeletePaidModalOpen(false)}
-        invoices={invoices}
-        roots={roots}
-        onConfirmBulkDelete={handleBulkDeleteInvoices}
-      />
+      {hasActionAccess('canBulkDeletePaid') && (
+        <BulkDeletePaidModal
+          isOpen={isBulkDeletePaidModalOpen}
+          onClose={() => setIsBulkDeletePaidModalOpen(false)}
+          invoices={invoices}
+          roots={roots}
+          onConfirmBulkDelete={handleBulkDeleteInvoices}
+        />
+      )}
     </div>
   );
 }

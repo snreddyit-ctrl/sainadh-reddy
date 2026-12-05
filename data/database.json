@@ -15,10 +15,20 @@
     "lastSynced": null
   },
   "reportConfig": {
-    "recipientEmail": "snreddy.it@gmail.com",
-    "scheduleTime": "23:30",
-    "enabled": true
+    "recipientEmail": "vijayaagencies.p@gmail.com",
+    "scheduleTime": "23:10",
+    "enabled": true,
+    "lastDispatchedDate": "2026-11-11",
+    "lastDispatchedTimestamp": "2026-11-12T01:25:43.656Z"
   },
   "invoices": [],
-  "payments": []
+  "payments": [],
+  "smtpConfig": {
+    "user": "snreddy.it@gmail.com",
+    "pass": "tpzspcbsbmvtgbzg",
+    "host": "smtp.gmail.com",
+    "port": 465,
+    "authInvalid": true,
+    "authError": "Gmail rejected the saved App Password (535-5.7.8 Invalid login). Please enter a new 16-character Google App Password in Export Center."
+  }
 }

@@ -4,6 +4,7 @@ import { Invoice, InvoiceStatus } from '../types';
 import { formatCurrency, formatDate } from '../utils/format';
 import { downloadRootPendingBillsCsv } from '../utils/exportBills';
 import { BulkDeletePaidModal } from './BulkDeletePaidModal';
+import { useAuth } from '../context/AuthContext';
 
 interface AllBillsScreenProps {
   invoices: Invoice[];
@@ -24,6 +25,12 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
   onOpenDownloadModal,
   onBulkDeletePaid,
 }) => {
+  const { hasTabAccess, hasActionAccess } = useAuth();
+  const canAddInvoice = hasTabAccess('add_invoice') && hasActionAccess('canAddInvoice');
+  const canBulkDeletePaid = hasActionAccess('canBulkDeletePaid');
+  const canExportReports = hasActionAccess('canExportReports');
+  const canRecordPayment = hasActionAccess('canRecordPayment');
+
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | InvoiceStatus>('All');
   const [rootFilter, setRootFilter] = useState<string>('All');
@@ -72,7 +79,7 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {statusFilter === 'Paid' && (
+          {statusFilter === 'Paid' && canBulkDeletePaid && (
             <button
               type="button"
               onClick={() => setIsBulkDeleteModalOpen(true)}
@@ -84,29 +91,33 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenDownloadModal) {
-                onOpenDownloadModal(rootFilter === 'All' ? 'All' : rootFilter);
-              } else {
-                downloadRootPendingBillsCsv(rootFilter === 'All' ? 'All' : rootFilter, invoices);
-              }
-            }}
-            className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold rounded-xl text-xs uppercase tracking-wider shadow-2xs transition-all"
-            title="Download pending bills formatted: Bill No, Bill Date, Bill Amount, Amount Paid, Amount Pending"
-          >
-            <Download className="w-4 h-4 text-blue-600" />
-            <span>Download Pending</span>
-          </button>
+          {canExportReports && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenDownloadModal) {
+                  onOpenDownloadModal(rootFilter === 'All' ? 'All' : rootFilter);
+                } else {
+                  downloadRootPendingBillsCsv(rootFilter === 'All' ? 'All' : rootFilter, invoices);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold rounded-xl text-xs uppercase tracking-wider shadow-2xs transition-all"
+              title="Download pending bills formatted: Bill No, Bill Date, Bill Amount, Amount Paid, Amount Pending"
+            >
+              <Download className="w-4 h-4 text-blue-600" />
+              <span>Download Pending</span>
+            </button>
+          )}
 
-          <button
-            onClick={onNavigateToAddInvoice}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-sm transition-all active:scale-95"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>New Invoice</span>
-          </button>
+          {canAddInvoice && (
+            <button
+              onClick={onNavigateToAddInvoice}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-sm transition-all active:scale-95"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>New Invoice</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -179,7 +190,7 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
         </div>
 
         {/* Paid Status Action Callout */}
-        {statusFilter === 'Paid' && (
+        {statusFilter === 'Paid' && canBulkDeletePaid && (
           <div className="bg-gradient-to-r from-red-50 to-orange-50/60 border border-red-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fadeIn">
             <div className="flex items-center gap-2 text-xs text-red-900 font-medium">
               <Trash2 className="w-4 h-4 text-red-600 shrink-0" />
@@ -289,7 +300,7 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
                   </td>
                   <td className="px-4 py-3.5 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      {inv.amountPending > 0 && (
+                      {canRecordPayment && inv.amountPending > 0 && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -365,7 +376,7 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {invoice.amountPending > 0 && (
+                  {canRecordPayment && invoice.amountPending > 0 && (
                     <button
                       type="button"
                       onClick={(e) => {
@@ -387,16 +398,18 @@ export const AllBillsScreen: React.FC<AllBillsScreenProps> = ({
       </div>
 
       {/* Bulk Delete Paid Modal */}
-      <BulkDeletePaidModal
-        isOpen={isBulkDeleteModalOpen}
-        onClose={() => setIsBulkDeleteModalOpen(false)}
-        invoices={invoices}
-        roots={roots}
-        onConfirmBulkDelete={
-          onBulkDeletePaid ||
-          (async () => ({ success: false, count: 0, message: 'Delete handler not configured.' }))
-        }
-      />
+      {canBulkDeletePaid && (
+        <BulkDeletePaidModal
+          isOpen={isBulkDeleteModalOpen}
+          onClose={() => setIsBulkDeleteModalOpen(false)}
+          invoices={invoices}
+          roots={roots}
+          onConfirmBulkDelete={
+            onBulkDeletePaid ||
+            (async () => ({ success: false, count: 0, message: 'Delete handler not configured.' }))
+          }
+        />
+      )}
     </div>
   );
 };

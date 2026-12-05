@@ -50,10 +50,11 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
   onOpenBulkDeletePaid,
   onOpenDeleteAllInvoices,
 }) => {
-  const { currentUser, userProfile, logout } = useAuth();
-  const isAdmin =
-    userProfile?.role === 'admin' ||
-    (currentUser?.email || '').toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase();
+  const { currentUser, userProfile, logout, isAdmin, hasActionAccess } = useAuth();
+  const canDeleteAllInvoices = hasActionAccess('canDeleteAllInvoices');
+  const canBulkDeletePaid = hasActionAccess('canBulkDeletePaid');
+  const canManageRoots = hasActionAccess('canManageRoots');
+  const canExportReports = hasActionAccess('canExportReports');
 
   const totalInvoices = invoices.length;
   const pendingInvoices = invoices.filter((i) => i.amountPending > 0).length;
@@ -145,7 +146,7 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
               <ChevronRight className="w-4 h-4 text-emerald-600 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            {onOpenDeleteAllInvoices && (
+            {canDeleteAllInvoices && onOpenDeleteAllInvoices && (
               <button
                 type="button"
                 onClick={onOpenDeleteAllInvoices}
@@ -185,29 +186,37 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
             </p>
 
             <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={onOpenExportCenter}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-blue-50 hover:bg-blue-100/80 text-blue-900 border border-blue-200 font-bold text-xs transition-all cursor-pointer shadow-2xs group"
-              >
-                <div className="flex items-center space-x-2">
-                  <Download className="w-4 h-4 text-blue-700" />
-                  <span>Open Export Center (CSV / ZIP)</span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-blue-600 group-hover:translate-x-0.5 transition-transform" />
-              </button>
+              {canExportReports ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={onOpenExportCenter}
+                    className="w-full flex items-center justify-between p-3 rounded-xl bg-blue-50 hover:bg-blue-100/80 text-blue-900 border border-blue-200 font-bold text-xs transition-all cursor-pointer shadow-2xs group"
+                  >
+                    <div className="flex items-center space-x-2">
+                      <Download className="w-4 h-4 text-blue-700" />
+                      <span>Open Export Center (CSV / ZIP)</span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-blue-600 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenDownloadModal('All')}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-xs transition-all cursor-pointer shadow-2xs group"
-              >
-                <div className="flex items-center space-x-2">
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                  <span>Download Pending Bills Formatted CSV</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenDownloadModal('All')}
+                    className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-200 font-bold text-xs transition-all cursor-pointer shadow-2xs group"
+                  >
+                    <div className="flex items-center space-x-2">
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                      <span>Download Pending Bills Formatted CSV</span>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
+                </>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold text-center">
+                  Print & export permissions restricted by administrator.
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
-              </button>
+              )}
             </div>
           </div>
         </div>
@@ -247,17 +256,23 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
           </div>
 
           <div className="pt-1">
-            <button
-              type="button"
-              onClick={onOpenManageRoots}
-              className="w-full flex items-center justify-between p-3 rounded-xl bg-purple-50 hover:bg-purple-100/80 text-purple-900 border border-purple-200 font-bold text-xs transition-all cursor-pointer shadow-2xs group"
-            >
-              <div className="flex items-center space-x-2">
-                <Building2 className="w-4 h-4 text-purple-700" />
-                <span>Configure & Manage Routes</span>
+            {canManageRoots ? (
+              <button
+                type="button"
+                onClick={onOpenManageRoots}
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-purple-50 hover:bg-purple-100/80 text-purple-900 border border-purple-200 font-bold text-xs transition-all cursor-pointer shadow-2xs group"
+              >
+                <div className="flex items-center space-x-2">
+                  <Building2 className="w-4 h-4 text-purple-700" />
+                  <span>Configure & Manage Routes</span>
+                </div>
+                <ChevronRight className="w-4 h-4 text-purple-600 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            ) : (
+              <div className="p-2.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold text-center">
+                Route editing restricted by administrator.
               </div>
-              <ChevronRight className="w-4 h-4 text-purple-600 group-hover:translate-x-0.5 transition-transform" />
-            </button>
+            )}
           </div>
         </div>
 
@@ -309,13 +324,13 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
               >
                 <div className="flex items-center space-x-2">
                   <UserCheck className="w-4 h-4 text-amber-700" />
-                  <span>Review Pending Account Approvals ({pendingApprovalsCount})</span>
+                  <span>Manage Staff Access, Approvals & Permissions ({pendingApprovalsCount})</span>
                 </div>
                 <ChevronRight className="w-4 h-4 text-amber-600 group-hover:translate-x-0.5 transition-transform" />
               </button>
             ) : (
               <div className="p-2.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold text-center">
-                Admin permissions required to approve users.
+                Admin permissions required to manage user access.
               </div>
             )}
           </div>
@@ -356,7 +371,7 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
           </div>
 
           <div className="space-y-2 pt-1">
-            {onOpenBulkDeletePaid && (
+            {canBulkDeletePaid && onOpenBulkDeletePaid && (
               <button
                 type="button"
                 onClick={onOpenBulkDeletePaid}
@@ -370,7 +385,7 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
               </button>
             )}
 
-            {onOpenDeleteAllInvoices && (
+            {canDeleteAllInvoices && onOpenDeleteAllInvoices && (
               <button
                 type="button"
                 onClick={onOpenDeleteAllInvoices}
@@ -383,6 +398,12 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
                 </div>
                 <ChevronRight className="w-4 h-4 text-white/80 group-hover:translate-x-0.5 transition-transform" />
               </button>
+            )}
+
+            {!canBulkDeletePaid && !canDeleteAllInvoices && (
+              <div className="p-2.5 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold text-center">
+                Database deletion permissions restricted by administrator.
+              </div>
             )}
           </div>
         </div>
@@ -438,7 +459,7 @@ export const AppManagementScreen: React.FC<AppManagementScreenProps> = ({
       </div>
 
       {/* Dedicated Danger Zone Card: Delete All Invoices From Database */}
-      {onOpenDeleteAllInvoices && (
+      {canDeleteAllInvoices && onOpenDeleteAllInvoices && (
         <div className="bg-red-50/80 border border-red-200/90 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start space-x-3.5">
             <div className="w-11 h-11 rounded-2xl bg-red-100 border border-red-300 text-red-700 flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">

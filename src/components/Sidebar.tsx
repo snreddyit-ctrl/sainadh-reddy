@@ -45,8 +45,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pendingApprovalsCount = 0,
   pendingCount,
 }) => {
-  const { currentUser, userProfile, logout } = useAuth();
-  const isAdmin = userProfile?.role === 'admin' || (currentUser?.email || '').toLowerCase() === 'snreddy.it@gmail.com';
+  const { currentUser, userProfile, logout, isAdmin, hasTabAccess, hasActionAccess } = useAuth();
+  const canExportReports = hasActionAccess('canExportReports');
+  const canManageRoots = hasActionAccess('canManageRoots');
 
   const menuItems = [
     { id: 'home' as ActiveScreen, label: 'Dashboard', icon: LayoutDashboard },
@@ -65,9 +66,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'app_management' as ActiveScreen,
       label: 'App Management',
       icon: Sliders,
-      badge: pendingApprovalsCount,
+      badge: isAdmin ? pendingApprovalsCount : 0,
     },
-  ];
+  ].filter((item) => hasTabAccess(item.id));
 
   return (
     <aside className="w-64 bg-white/85 backdrop-blur-md border-r border-stone-200/80 flex flex-col shrink-0 h-screen sticky top-0 shadow-xs">
@@ -117,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
 
-        {onOpenExportCenter && (
+        {canExportReports && onOpenExportCenter && (
           <button
             onClick={onOpenExportCenter}
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors text-slate-700 bg-blue-50/50 hover:bg-blue-100/70 hover:text-blue-900 border border-blue-100 mt-2"
@@ -132,7 +133,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
 
-        {onOpenDownloadModal && (
+        {canExportReports && onOpenDownloadModal && (
           <button
             onClick={onOpenDownloadModal}
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -144,7 +145,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
 
-        {onOpenManageRoots && (
+        {canManageRoots && onOpenManageRoots && (
           <button
             onClick={onOpenManageRoots}
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -156,7 +157,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
 
-        {/* Admin Account Approvals */}
+        {/* Admin Account Approvals & Access Control */}
         {isAdmin && onOpenApprovalsModal && (
           <button
             onClick={onOpenApprovalsModal}
@@ -164,7 +165,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <div className="flex items-center">
               <UserCheck className="w-4 h-4 mr-2.5 text-amber-600" />
-              <span>Account Approvals</span>
+              <span>User Access & Approvals</span>
             </div>
             {pendingApprovalsCount > 0 ? (
               <span className="bg-amber-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full animate-pulse">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   CreditCard,
@@ -11,7 +11,8 @@ import {
   Receipt,
 } from 'lucide-react';
 import { Invoice } from '../types';
-import { calculateInvoiceCalculations, formatCurrency, formatDate } from '../utils/format';
+import { formatCurrency, formatDate } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 interface InvoiceDetailsModalProps {
   invoice: Invoice | null;
@@ -32,6 +33,11 @@ export const InvoiceDetailsModal: React.FC<InvoiceDetailsModalProps> = ({
   onUpdateInvoice,
   onDeleteRequest,
 }) => {
+  const { hasActionAccess } = useAuth();
+  const canEditInvoice = hasActionAccess('canEditInvoice');
+  const canDeleteInvoice = hasActionAccess('canDeleteInvoice');
+  const canRecordPayment = hasActionAccess('canRecordPayment');
+
   const [isEditing, setIsEditing] = useState(false);
   const [editRoot, setEditRoot] = useState('');
   const [editBillDate, setEditBillDate] = useState('');
@@ -39,10 +45,17 @@ export const InvoiceDetailsModal: React.FC<InvoiceDetailsModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [copiedNotification, setCopiedNotification] = useState(false);
 
+  useEffect(() => {
+    setIsEditing(false);
+  }, [invoice?.billNo, isOpen, canEditInvoice]);
+
   if (!isOpen || !invoice) return null;
+
+  const actionButtonCount = 1 + (canEditInvoice ? 1 : 0) + (canDeleteInvoice ? 1 : 0);
 
   // Initialize edit fields
   const startEditing = () => {
+    if (!canEditInvoice) return;
     setEditRoot(invoice.root);
     setEditBillDate(invoice.billDate);
     setEditBillAmount(String(invoice.billAmount));
@@ -189,24 +202,34 @@ export const InvoiceDetailsModal: React.FC<InvoiceDetailsModalProps> = ({
               {/* Action Buttons */}
               <div className="space-y-2 pt-2">
                 {invoice.amountPending > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenPaymentForInvoice(invoice.billNo);
-                    }}
-                    className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 active:scale-95"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    <span>Record Payment</span>
-                  </button>
+                  canRecordPayment && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenPaymentForInvoice(invoice.billNo);
+                      }}
+                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 active:scale-95"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>Record Payment</span>
+                    </button>
+                  )
                 ) : (
                   <div className="py-2.5 px-3 bg-green-50 text-green-800 text-xs font-bold text-center rounded-xl border border-green-100">
                     ✓ Invoice is fully settled.
                   </div>
                 )}
 
-                <div className="grid grid-cols-3 gap-2">
+                <div
+                  className={`grid gap-2 ${
+                    actionButtonCount === 3
+                      ? 'grid-cols-3'
+                      : actionButtonCount === 2
+                      ? 'grid-cols-2'
+                      : 'grid-cols-1'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={handleShare}
@@ -216,23 +239,27 @@ export const InvoiceDetailsModal: React.FC<InvoiceDetailsModalProps> = ({
                     <span>Share</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={startEditing}
-                    className="py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-blue-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
+                  {canEditInvoice && (
+                    <button
+                      type="button"
+                      onClick={startEditing}
+                      className="py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-blue-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => onDeleteRequest(invoice)}
-                    className="py-2 px-3 rounded-lg border border-red-200 hover:bg-red-50 text-red-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
+                  {canDeleteInvoice && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteRequest(invoice)}
+                      className="py-2 px-3 rounded-lg border border-red-200 hover:bg-red-50 text-red-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

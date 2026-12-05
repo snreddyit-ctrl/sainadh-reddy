@@ -13,6 +13,7 @@ import { Invoice, RootPendingSummary } from '../types';
 import { formatCurrency, formatDate } from '../utils/format';
 import { downloadRootPendingBillsCsv } from '../utils/exportBills';
 import { printRootPendingBills, getPFStatus } from '../utils/printPendingBills';
+import { useAuth } from '../context/AuthContext';
 
 interface RootPendingScreenProps {
   rootPendingList: RootPendingSummary[];
@@ -33,6 +34,11 @@ export const RootPendingScreen: React.FC<RootPendingScreenProps> = ({
   onOpenManageRoots,
   onOpenDownloadModal,
 }) => {
+  const { hasActionAccess } = useAuth();
+  const canRecordPayment = hasActionAccess('canRecordPayment');
+  const canManageRoots = hasActionAccess('canManageRoots');
+  const canExportReports = hasActionAccess('canExportReports');
+
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const totalPendingAllRoots = rootPendingList.reduce((sum, r) => sum + r.pendingAmount, 0);
   const totalBilledAllRoots = rootPendingList.reduce((sum, r) => sum + r.totalAmount, 0);
@@ -109,35 +115,41 @@ export const RootPendingScreen: React.FC<RootPendingScreenProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handlePrintAll}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wider"
-            title="Print pending bills statement"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print Report</span>
-          </button>
+          {canExportReports && (
+            <>
+              <button
+                type="button"
+                onClick={handlePrintAll}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wider"
+                title="Print pending bills statement"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Report</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={handleDownloadAll}
-            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wider"
-            title="Download pending bills CSV"
-          >
-            <Download className="w-4 h-4" />
-            <span>Download CSV</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleDownloadAll}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wider"
+                title="Download pending bills CSV"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download CSV</span>
+              </button>
+            </>
+          )}
 
-          <button
-            type="button"
-            onClick={onOpenManageRoots}
-            className="p-2 sm:px-3 sm:py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 shadow-xs flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wider"
-            title="Manage Route Names"
-          >
-            <Settings className="w-4 h-4" />
-            <span className="hidden sm:inline">Manage Roots</span>
-          </button>
+          {canManageRoots && (
+            <button
+              type="button"
+              onClick={onOpenManageRoots}
+              className="p-2 sm:px-3 sm:py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 shadow-xs flex items-center justify-center gap-1.5 transition-colors uppercase tracking-wider"
+              title="Manage Route Names"
+            >
+              <Settings className="w-4 h-4" />
+              <span className="hidden sm:inline">Manage Roots</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -256,13 +268,17 @@ export const RootPendingScreen: React.FC<RootPendingScreenProps> = ({
                           {formatCurrency(inv.amountPending)}
                         </td>
                         <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => onQuickPayment(inv.billNo)}
-                            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-md text-[11px] font-bold border border-emerald-200 transition-colors"
-                          >
-                            Pay
-                          </button>
+                          {canRecordPayment ? (
+                            <button
+                              type="button"
+                              onClick={() => onQuickPayment(inv.billNo)}
+                              className="px-2 py-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-md text-[11px] font-bold border border-emerald-200 transition-colors"
+                            >
+                              Pay
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">View</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -321,27 +337,31 @@ export const RootPendingScreen: React.FC<RootPendingScreenProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2.5">
-                    <button
-                      type="button"
-                      onClick={(e) => handlePrintRoot(e, item.root)}
-                      disabled={pendingRootInvoices.length === 0}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-bold transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
-                      title={`Print pending report for ${item.root}`}
-                    >
-                      <Printer className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Print</span>
-                    </button>
+                    {canExportReports && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => handlePrintRoot(e, item.root)}
+                          disabled={pendingRootInvoices.length === 0}
+                          className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-bold transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
+                          title={`Print pending report for ${item.root}`}
+                        >
+                          <Printer className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Print</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => handleDownloadRoot(e, item.root)}
-                      disabled={pendingRootInvoices.length === 0}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 text-xs font-bold transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
-                      title={`Download pending bills CSV for ${item.root}`}
-                    >
-                      <Download className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>CSV</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDownloadRoot(e, item.root)}
+                          disabled={pendingRootInvoices.length === 0}
+                          className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 text-xs font-bold transition-colors flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed shadow-2xs"
+                          title={`Download pending bills CSV for ${item.root}`}
+                        >
+                          <Download className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>CSV</span>
+                        </button>
+                      </>
+                    )}
 
                     <div className="text-right pl-2 border-l border-slate-200">
                       <div className="text-[10px] text-slate-400 font-bold uppercase">Pending Balance</div>
@@ -406,13 +426,17 @@ export const RootPendingScreen: React.FC<RootPendingScreenProps> = ({
                                   {formatCurrency(inv.amountPending)}
                                 </td>
                                 <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    type="button"
-                                    onClick={() => onQuickPayment(inv.billNo)}
-                                    className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-md text-[11px] font-bold border border-emerald-200 transition-colors"
-                                  >
-                                    Pay
-                                  </button>
+                                  {canRecordPayment ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onQuickPayment(inv.billNo)}
+                                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-md text-[11px] font-bold border border-emerald-200 transition-colors"
+                                    >
+                                      Pay
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">View</span>
+                                  )}
                                 </td>
                               </tr>
                             );

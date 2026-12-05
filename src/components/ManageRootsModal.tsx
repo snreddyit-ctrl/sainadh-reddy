@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Invoice } from '../types';
 import { formatCurrency } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 export interface DeleteRootOptions {
   reassignTo?: string;
@@ -40,6 +41,9 @@ export const ManageRootsModal: React.FC<ManageRootsModalProps> = ({
   onDeleteRoot,
   onDeleteUnusedRoots,
 }) => {
+  const { hasActionAccess } = useAuth();
+  const canManageRoots = hasActionAccess('canManageRoots');
+
   const [newRootName, setNewRootName] = useState('');
   const [isAdding, setIsAdding] = useState(false);
   const [editingRoot, setEditingRoot] = useState<string | null>(null);
@@ -248,35 +252,41 @@ export const ManageRootsModal: React.FC<ManageRootsModalProps> = ({
           )}
 
           {/* Add New Root Form */}
-          <form onSubmit={handleAddSubmit} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-            <label htmlFor="newRootInput" className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-              Add New Distribution Route
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="newRootInput"
-                type="text"
-                value={newRootName}
-                onChange={(e) => setNewRootName(e.target.value)}
-                placeholder="e.g. Guntur, Karimnagar, Warangal..."
-                className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-100"
-              />
-              <button
-                type="submit"
-                disabled={isAdding || !newRootName.trim()}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs uppercase tracking-wider shadow-sm transition-all flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isAdding ? 'Adding...' : 'Add Root'}</span>
-              </button>
+          {canManageRoots ? (
+            <form onSubmit={handleAddSubmit} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <label htmlFor="newRootInput" className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                Add New Distribution Route
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="newRootInput"
+                  type="text"
+                  value={newRootName}
+                  onChange={(e) => setNewRootName(e.target.value)}
+                  placeholder="e.g. Guntur, Karimnagar, Warangal..."
+                  className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                />
+                <button
+                  type="submit"
+                  disabled={isAdding || !newRootName.trim()}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-xs uppercase tracking-wider shadow-sm transition-all flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isAdding ? 'Adding...' : 'Add Root'}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+              Read-only view: You do not have permission to add, rename, or delete routes.
             </div>
-          </form>
+          )}
 
           {/* Registered Roots List with Detailed Stats */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-slate-500 font-bold uppercase text-[11px] px-1">
               <span>Registered Routes ({roots.length})</span>
-              {unusedRoots.length > 0 && onDeleteUnusedRoots && (
+              {canManageRoots && unusedRoots.length > 0 && onDeleteUnusedRoots && (
                 <button
                   type="button"
                   onClick={() => setConfirmCleanUnused(true)}
@@ -357,7 +367,7 @@ export const ManageRootsModal: React.FC<ManageRootsModalProps> = ({
                           </div>
                         )}
 
-                        {!isEditingThis && (
+                        {canManageRoots && !isEditingThis && (
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"

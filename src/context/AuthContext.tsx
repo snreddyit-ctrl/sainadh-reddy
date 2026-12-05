@@ -19,8 +19,20 @@ import {
   where,
   getDocs,
   updateDoc,
+  onSnapshot,
 } from 'firebase/firestore';
 import { auth, db, googleAuthProvider } from '../lib/firebase';
+import {
+  ActiveScreen,
+  UserActionPermissions,
+  UserPermissions,
+  UserRole,
+} from '../types';
+import {
+  getDefaultPermissionsForRole,
+  isTabAllowed,
+  resolveUserPermissions,
+} from '../utils/permissions';
 
 export const MASTER_ADMIN_EMAIL = 'snreddy.it@gmail.com';
 
@@ -35,7 +47,8 @@ export interface AppUserProfile {
   uid: string;
   email: string | null;
   displayName: string | null;
-  role: 'admin' | 'manager' | 'staff';
+  role: UserRole;
+  permissions?: UserPermissions;
   photoURL?: string | null;
   approvalStatus: 'pending' | 'approved' | 'rejected';
   isApproved: boolean;
@@ -58,6 +71,10 @@ interface AuthContextType {
   currentUser: AuthUser | null;
   userProfile: AppUserProfile | null;
   loading: boolean;
+  isAdmin: boolean;
+  permissions: UserPermissions;
+  hasTabAccess: (screen: ActiveScreen) => boolean;
+  hasActionAccess: (action: keyof UserActionPermissions) => boolean;
   loginWithEmail: (email: string, pass: string) => Promise<AuthResult>;
   registerWithEmail: (email: string, pass: string, name: string) => Promise<AuthResult>;
   signInWithGoogle: () => Promise<AuthResult>;
@@ -161,11 +178,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
         }
 
+        const effectiveRole: UserRole = isMasterAdmin ? 'admin' : data.role || 'staff';
+        const effectivePermissions = resolveUserPermissions(effectiveRole, data.permissions, isMasterAdmin);
+
         const profile: AppUserProfile = {
           uid: data.uid || user.uid,
           email: user.email || data.email,
           displayName: data.displayName || user.displayName || 'Authorized User',
-          role: isMasterAdmin ? 'admin' : data.role || 'staff',
+          role: effectiveRole,
+          permissions: effectivePermissions,
           photoURL: user.photoURL || data.photoURL || null,
           approvalStatus: 'approved',
           isApproved: true,
@@ -201,11 +222,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { success: true };
       } else {
         const uid = user.uid;
+        const initialRole: UserRole = isMasterAdmin ? 'admin' : 'staff';
+        const initialPermissions = getDefaultPermissionsForRole(initialRole);
         const newProfileData: Record<string, any> = {
           uid,
           email: cleanEmail,
           displayName: user.displayName || cleanEmail.split('@')[0] || 'Vijaya Staff',
-          role: isMasterAdmin ? 'admin' : 'staff',
+          role: initialRole,
+          permissions: initialPermissions,
           approvalStatus: isMasterAdmin ? 'approved' : 'pending',
           isApproved: isMasterAdmin,
           createdAt: new Date().toISOString(),
@@ -258,6 +282,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: cleanEmail,
           displayName: newProfileData.displayName,
           role: 'admin',
+          permissions: initialPermissions,
           photoURL: user.photoURL || null,
           approvalStatus: 'approved',
           isApproved: true,
@@ -406,6 +431,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const isMasterAdmin = cleanEmail === MASTER_ADMIN_EMAIL.toLowerCase();
+      const initialRole: UserRole = isMasterAdmin ? 'admin' : 'staff';
+      const initialPermissions = getDefaultPermissionsForRole(initialRole);
       const passwordHash = await hashPassword(pass);
       const uid = 'usr_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
       const userDocRef = doc(db, 'users', uid);
@@ -414,7 +441,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uid,
         email: cleanEmail,
         displayName: cleanName,
-        role: isMasterAdmin ? 'admin' : 'staff',
+        role: initialRole,
+        permissions: initialPermissions,
         approvalStatus: isMasterAdmin ? 'approved' : 'pending',
         isApproved: isMasterAdmin,
         createdAt: new Date().toISOString(),
@@ -432,7 +460,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uid,
         email: cleanEmail,
         displayName: cleanName,
-        role: userDocData.role,
+        role: initialRole,
+        permissions: initialPermissions,
         approvalStatus: userDocData.approvalStatus,
         isApproved: isMasterAdmin,
         createdAt: userDocData.createdAt,
@@ -582,6 +611,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         // Account is approved!
+        const effectiveRole: UserRole = isMasterAdmin ? 'admin' : data.role || 'staff';
+        const effectivePermissions = resolveUserPermissions(effectiveRole, data.permissions, isMasterAdmin);
+
         const authUser: AuthUser = {
           uid: data.uid || userDoc.id,
           email: data.email,
@@ -592,7 +624,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           uid: authUser.uid,
           email: data.email,
           displayName: data.displayName || authUser.displayName,
-          role: isMasterAdmin ? 'admin' : data.role || 'staff',
+          role: effectiveRole,
+          permissions: effectivePermissions,
           photoURL: data.photoURL,
           approvalStatus: 'approved',
           isApproved: true,
@@ -668,6 +701,73 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentUser(null);
     setUserProfile(null);
   }, []);
+
+  // REAL-TIME FIRESTORE PERMISSION & ACCOUNT STATUS LISTENER
+  // Ensures admin changes to staff tab visibility, edit/delete access, or account revocation take effect immediately.
+  useEffect(() => {
+    const cleanEmail = (currentUser?.email || '').trim().toLowerCase();
+    if (!currentUser?.uid && !cleanEmail) return;
+
+    const isMasterAdmin = cleanEmail === MASTER_ADMIN_EMAIL.toLowerCase();
+    const targetQuery = cleanEmail
+      ? query(collection(db, 'users'), where('email', '==', cleanEmail))
+      : query(collection(db, 'users'), where('uid', '==', currentUser.uid));
+
+    let hadDoc = false;
+    const unsubscribe = onSnapshot(
+      targetQuery,
+      (snapshot) => {
+        if (snapshot.empty) {
+          const wasRemoved = snapshot.docChanges().some((c) => c.type === 'removed');
+          if ((hadDoc || wasRemoved) && !isMasterAdmin) {
+            logout();
+          }
+          return;
+        }
+
+        hadDoc = true;
+        const docSnap = snapshot.docs[0];
+        const data = docSnap.data();
+
+        if (!isMasterAdmin && (data.approvalStatus === 'rejected' || data.approvalStatus === 'pending' || data.isApproved === false)) {
+          logout();
+          return;
+        }
+
+        const effectiveRole: UserRole = isMasterAdmin ? 'admin' : data.role || 'staff';
+        const effectivePermissions = resolveUserPermissions(effectiveRole, data.permissions, isMasterAdmin);
+
+        setUserProfile((prev) => {
+          const nextProfile: AppUserProfile = {
+            uid: data.uid || prev?.uid || currentUser.uid,
+            email: data.email || prev?.email || currentUser.email,
+            displayName: data.displayName || prev?.displayName || currentUser.displayName,
+            role: effectiveRole,
+            permissions: effectivePermissions,
+            photoURL: data.photoURL ?? prev?.photoURL ?? currentUser.photoURL ?? null,
+            approvalStatus: 'approved',
+            isApproved: true,
+            createdAt: data.createdAt || prev?.createdAt,
+            lastLogin: data.lastLogin || prev?.lastLogin,
+            approvedAt: data.approvedAt || prev?.approvedAt,
+            approvedBy: data.approvedBy || prev?.approvedBy,
+          };
+
+          try {
+            sessionStorage.setItem(SESSION_KEY, JSON.stringify(nextProfile));
+          } catch {
+            // ignore
+          }
+          return nextProfile;
+        });
+      },
+      (err) => {
+        console.warn('Live user permissions listener notice:', err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [currentUser?.uid, currentUser?.email, logout]);
 
   // EXTRACT OOB CODE HELPER
   const extractOobCode = (codeOrLink: string): string => {
@@ -947,12 +1047,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const cleanEmail = (currentUser?.email || userProfile?.email || '').trim().toLowerCase();
+  const isMasterAdmin = cleanEmail === MASTER_ADMIN_EMAIL.toLowerCase();
+  const isAdmin = isMasterAdmin || userProfile?.role === 'admin';
+  const effectivePermissions = resolveUserPermissions(
+    userProfile?.role || (isAdmin ? 'admin' : 'staff'),
+    userProfile?.permissions,
+    isAdmin
+  );
+
+  const hasTabAccess = useCallback(
+    (screen: ActiveScreen) => isTabAllowed(screen, effectivePermissions, isAdmin),
+    [effectivePermissions, isAdmin]
+  );
+
+  const hasActionAccess = useCallback(
+    (action: keyof UserActionPermissions) => (isAdmin ? true : Boolean(effectivePermissions.actions[action])),
+    [effectivePermissions, isAdmin]
+  );
+
   return (
     <AuthContext.Provider
       value={{
         currentUser,
         userProfile,
         loading,
+        isAdmin,
+        permissions: effectivePermissions,
+        hasTabAccess,
+        hasActionAccess,
         loginWithEmail,
         registerWithEmail,
         signInWithGoogle,

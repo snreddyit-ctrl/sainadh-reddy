@@ -74,6 +74,8 @@ interface AppData {
     pass: string;
     host?: string;
     port?: number;
+    authInvalid?: boolean;
+    authError?: string;
   };
 }
 
@@ -1148,7 +1150,7 @@ async function startServer() {
     recipient: string;
     invoiceCount: number;
     totalPending: number;
-    status: 'sent' | 'prepared' | 'error' | 'unconfigured';
+    status: 'sent' | 'prepared' | 'error' | 'auth_error' | 'unconfigured';
     mode: 'smtp' | 'log' | 'apps-script' | 'unconfigured';
     message: string;
   }
@@ -1296,6 +1298,8 @@ async function startServer() {
             pass: String(data.smtpPass).trim(),
             host: data.smtpHost || 'smtp.gmail.com',
             port: Number(data.smtpPort) || 465,
+            authInvalid: Boolean(data.smtpAuthInvalid),
+            authError: data.smtpAuthError ? String(data.smtpAuthError) : undefined,
           };
         }
         if (data.lastDispatch) {
@@ -1312,6 +1316,8 @@ async function startServer() {
           smtpPass: appData.smtpConfig?.pass || process.env.SMTP_PASS || '',
           smtpHost: appData.smtpConfig?.host || process.env.SMTP_HOST || 'smtp.gmail.com',
           smtpPort: Number(appData.smtpConfig?.port || process.env.SMTP_PORT) || 465,
+          smtpAuthInvalid: Boolean(appData.smtpConfig?.authInvalid),
+          smtpAuthError: appData.smtpConfig?.authError || '',
           lastDispatchedDate: appData.reportConfig?.lastDispatchedDate || '',
           lastDispatchedTimestamp: appData.reportConfig?.lastDispatchedTimestamp || '',
         };
@@ -1321,6 +1327,15 @@ async function startServer() {
     } catch (err: any) {
       console.error('Error loading system_config from Firestore:', err.message);
     }
+  }
+
+  function isSmtpAuthError(err: any): boolean {
+    const msg = String(err?.message || '');
+    return (
+      err?.code === 'EAUTH' ||
+      err?.responseCode === 535 ||
+      /535-5\.7\.8|Username and Password not accepted|BadCredentials|Invalid login/i.test(msg)
+    );
   }
 
   // Save persistent system & SMTP configuration to Firestore
@@ -1440,6 +1455,13 @@ async function startServer() {
           message: `Dispatched via Gmail SMTP with attachment to ${recipient}`,
         };
 
+        if (appData.smtpConfig?.authInvalid) {
+          appData.smtpConfig.authInvalid = false;
+          appData.smtpConfig.authError = undefined;
+          saveData(appData);
+          await saveSystemConfigToFirestore({ smtpAuthInvalid: false, smtpAuthError: '' });
+        }
+
         console.log(`✅ [DAILY REPORT] Successfully emailed ${filename} to ${recipient} via SMTP`);
         return {
           success: true,
@@ -1448,19 +1470,38 @@ async function startServer() {
           filename,
         };
       } catch (smtpErr: any) {
-        console.error('SMTP Send Error:', smtpErr);
+        const authFailed = isSmtpAuthError(smtpErr);
+        const friendlyMsg = authFailed
+          ? `Gmail rejected the saved App Password for ${smtpUser} (535-5.7.8 Invalid login). Please generate a new 16-character Google App Password at myaccount.google.com/apppasswords and update it in Export Center → Setup Gmail Delivery.`
+          : `Gmail SMTP delivery failed: ${smtpErr.message}. If using Gmail, make sure you generated a 16-character Google App Password.`;
+
+        if (authFailed) {
+          console.warn(`⚠️ [SMTP AUTH REQUIRED] ${friendlyMsg}`);
+          if (appData.smtpConfig) {
+            appData.smtpConfig.authInvalid = true;
+            appData.smtpConfig.authError = friendlyMsg;
+            saveData(appData);
+          }
+          await saveSystemConfigToFirestore({
+            smtpAuthInvalid: true,
+            smtpAuthError: friendlyMsg,
+          });
+        } else {
+          console.warn('⚠️ [SMTP SEND WARNING]:', smtpErr?.message || smtpErr);
+        }
+
         lastReportDispatch = {
           timestamp: new Date().toISOString(),
           recipient,
           invoiceCount: invoiceList.length,
           totalPending,
-          status: 'error',
+          status: authFailed ? 'auth_error' : 'error',
           mode: 'smtp',
-          message: smtpErr.message || 'Failed to send via SMTP',
+          message: friendlyMsg,
         };
         return {
           success: false,
-          message: `Gmail SMTP delivery failed: ${smtpErr.message}. If using Gmail, make sure you generated a 16-character Google App Password.`,
+          message: friendlyMsg,
           mode: 'smtp',
           filename,
         };
@@ -1573,6 +1614,13 @@ async function startServer() {
         success: false,
         ran: false,
         message: 'SMTP credentials (Google App Password) not configured in Firestore or env.',
+      };
+    } else if (appData.smtpConfig?.authInvalid) {
+      return {
+        success: false,
+        ran: false,
+        authInvalid: true,
+        message: 'Automated email paused: saved Gmail App Password was rejected by Google (535). Please enter a new 16-character App Password in Export Center.',
       };
     } else if (istTime >= targetTime && lastDispatchedDate !== istDate) {
       // Current IST time is at or after scheduled time (e.g. 23:30), and report hasn't been sent for today
@@ -1745,6 +1793,8 @@ async function startServer() {
         pass: cleanPass,
         host: cleanHost,
         port: cleanPort,
+        authInvalid: false,
+        authError: undefined,
       };
       saveData(appData);
 
@@ -1754,6 +1804,8 @@ async function startServer() {
         smtpPass: cleanPass,
         smtpHost: cleanHost,
         smtpPort: cleanPort,
+        smtpAuthInvalid: false,
+        smtpAuthError: '',
       });
 
       console.log(`✅ [SMTP SAVED] Gmail credentials saved and verified for ${cleanUser} in Firestore`);
@@ -1799,13 +1851,28 @@ async function startServer() {
       });
       await testTransporter.verify();
 
+      if (appData.smtpConfig && !req.body?.pass) {
+        appData.smtpConfig.authInvalid = false;
+        appData.smtpConfig.authError = undefined;
+        saveData(appData);
+        await saveSystemConfigToFirestore({ smtpAuthInvalid: false, smtpAuthError: '' });
+      }
+
       return res.json({
         success: true,
         message: `Connection successful! smtp.gmail.com authenticated ${user} without errors.`,
       });
     } catch (err: any) {
+      const authFailed = isSmtpAuthError(err);
+      if (authFailed && appData.smtpConfig && !req.body?.pass) {
+        appData.smtpConfig.authInvalid = true;
+        appData.smtpConfig.authError = err.message;
+        saveData(appData);
+        await saveSystemConfigToFirestore({ smtpAuthInvalid: true, smtpAuthError: err.message });
+      }
       return res.status(400).json({
         success: false,
+        authInvalid: authFailed,
         message: `SMTP connection test failed: ${err.message}`,
       });
     }
@@ -1887,6 +1954,8 @@ async function startServer() {
       recipientEmail: targetEmail,
       enabled,
       isSmtpConfigured,
+      smtpAuthInvalid: Boolean(appData.smtpConfig?.authInvalid),
+      smtpAuthError: appData.smtpConfig?.authError || null,
       smtpHost: appData.smtpConfig?.host || process.env.SMTP_HOST || 'smtp.gmail.com',
       smtpUser: activeSmtpUser ? `${activeSmtpUser.slice(0, 3)}***` : null,
       fullSmtpUser: activeSmtpUser || null,

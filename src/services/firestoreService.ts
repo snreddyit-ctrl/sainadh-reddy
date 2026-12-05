@@ -15,7 +15,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { Invoice, InvoiceStatus } from '../types';
+import { Invoice, InvoiceStatus, UserPermissions, UserRole } from '../types';
+import { resolveUserPermissions } from '../utils/permissions';
 
 export const DEFAULT_ROOTS = [
   'CHOWTRA (CADBURY)',
@@ -803,13 +804,20 @@ export const firestoreService = {
     }
   },
 
-  async approveUser(uid: string, role: 'staff' | 'manager' | 'admin', approvedByEmail: string): Promise<{ success: boolean; message?: string }> {
+  async approveUser(
+    uid: string,
+    role: UserRole,
+    approvedByEmail: string,
+    permissions?: UserPermissions
+  ): Promise<{ success: boolean; message?: string }> {
     try {
+      const resolvedPermissions = resolveUserPermissions(role, permissions, role === 'admin');
       const userRef = doc(db, 'users', uid);
       await updateDoc(userRef, {
         approvalStatus: 'approved',
         isApproved: true,
         role,
+        permissions: resolvedPermissions,
         approvedAt: new Date().toISOString(),
         approvedBy: approvedByEmail,
       });
@@ -831,6 +839,66 @@ export const firestoreService = {
     } catch (err: any) {
       console.error('Firestore approveUser error:', err);
       return { success: false, message: err.message || 'Failed to approve user.' };
+    }
+  },
+
+  async updateUserAccess(
+    docIdOrUid: string,
+    role: UserRole,
+    permissions: UserPermissions,
+    updatedByEmail: string,
+    userEmail?: string
+  ): Promise<{ success: boolean; message?: string }> {
+    try {
+      const resolvedPermissions = resolveUserPermissions(role, permissions, role === 'admin');
+      const payload = {
+        role,
+        permissions: resolvedPermissions,
+        permissionsUpdatedAt: new Date().toISOString(),
+        permissionsUpdatedBy: updatedByEmail,
+      };
+
+      const directRef = doc(db, 'users', docIdOrUid);
+      const directSnap = await getDoc(directRef);
+
+      if (directSnap.exists()) {
+        await updateDoc(directRef, payload);
+      } else {
+        let updated = false;
+        const qUid = query(collection(db, 'users'), where('uid', '==', docIdOrUid));
+        const uidSnap = await getDocs(qUid);
+        for (const d of uidSnap.docs) {
+          await updateDoc(d.ref, payload);
+          updated = true;
+        }
+        if (!updated && userEmail) {
+          const cleanEmail = userEmail.trim().toLowerCase();
+          const qEmail = query(collection(db, 'users'), where('email', '==', cleanEmail));
+          const emailSnap = await getDocs(qEmail);
+          for (const d of emailSnap.docs) {
+            await updateDoc(d.ref, payload);
+            updated = true;
+          }
+        }
+        if (!updated) {
+          return { success: false, message: 'User record not found in database.' };
+        }
+      }
+
+      try {
+        const appRef = doc(db, 'user_approvals', docIdOrUid);
+        const appSnap = await getDoc(appRef);
+        if (appSnap.exists()) {
+          await updateDoc(appRef, { role });
+        }
+      } catch {
+        // ignore if not present
+      }
+
+      return { success: true };
+    } catch (err: any) {
+      console.error('Firestore updateUserAccess error:', err);
+      return { success: false, message: err.message || 'Failed to update user access permissions.' };
     }
   },
 

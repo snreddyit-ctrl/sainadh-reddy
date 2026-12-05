@@ -61,6 +61,8 @@ export const ExportCenterModal: React.FC<ExportCenterModalProps> = ({
 
   // SMTP Gmail Setup State
   const [isSmtpConfigured, setIsSmtpConfigured] = useState(false);
+  const [smtpAuthInvalid, setSmtpAuthInvalid] = useState(false);
+  const [smtpAuthError, setSmtpAuthError] = useState<string | null>(null);
   const [smtpUser, setSmtpUser] = useState<string | null>(null);
   const [showSmtpSetup, setShowSmtpSetup] = useState(false);
   const [smtpEmailInput, setSmtpEmailInput] = useState('snreddy.it@gmail.com');
@@ -82,6 +84,13 @@ export const ExportCenterModal: React.FC<ExportCenterModalProps> = ({
         if (data && data.scheduleTime) setScheduleTime(data.scheduleTime);
         if (data && typeof data.isSmtpConfigured === 'boolean') {
           setIsSmtpConfigured(data.isSmtpConfigured);
+        }
+        if (data && typeof data.smtpAuthInvalid === 'boolean') {
+          setSmtpAuthInvalid(data.smtpAuthInvalid);
+          setSmtpAuthError(data.smtpAuthError || null);
+        }
+        if (data && data.fullSmtpUser) {
+          setSmtpEmailInput(data.fullSmtpUser);
         }
         if (data && data.smtpUser) {
           setSmtpUser(data.smtpUser);
@@ -136,12 +145,14 @@ export const ExportCenterModal: React.FC<ExportCenterModalProps> = ({
       const data = await res.json();
       if (data && data.success) {
         setIsSmtpConfigured(true);
+        setSmtpAuthInvalid(false);
+        setSmtpAuthError(null);
         setSmtpUser(data.smtpUser || smtpEmailInput.trim());
         setShowSmtpSetup(false);
         setSmtpPassInput('');
         setEmailNotice({
           type: 'success',
-          text: '✅ Gmail credentials saved! You can now click "Email Excel Report Now" to test live delivery.',
+          text: 'Gmail credentials verified & saved! You can now click "Email Excel Report Now" to test live delivery.',
         });
       } else {
         setEmailNotice({
@@ -214,7 +225,14 @@ export const ExportCenterModal: React.FC<ExportCenterModalProps> = ({
             data.message ||
             `Daily report generated for ${recipientEmail} with ${invoices.length} invoices.`,
         });
+        setSmtpAuthInvalid(false);
+        setSmtpAuthError(null);
       } else {
+        if (data?.message && /535|Invalid login|App Password/i.test(data.message)) {
+          setSmtpAuthInvalid(true);
+          setSmtpAuthError(data.message);
+          setShowSmtpSetup(true);
+        }
         setEmailNotice({
           type: 'error',
           text: data.message || 'Failed to dispatch email.',
@@ -436,8 +454,32 @@ export const ExportCenterModal: React.FC<ExportCenterModalProps> = ({
               </div>
             </div>
 
+            {/* Rejected / Expired Gmail App Password Banner */}
+            {smtpAuthInvalid && (
+              <div className="mt-3 p-3 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-100 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fadeIn">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-rose-300">Gmail App Password Rejected (535): </span>
+                    <span>
+                      {smtpAuthError ||
+                        'Your saved Google App Password expired or was revoked. Automated emails are paused until you enter a new 16-character App Password.'}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSmtpSetup(true)}
+                  className="px-3.5 py-1.5 bg-rose-400 hover:bg-rose-300 text-slate-950 font-bold rounded-lg text-xs tracking-wide shrink-0 transition-colors shadow-sm cursor-pointer flex items-center gap-1.5 self-start sm:self-auto"
+                >
+                  <Key className="w-3.5 h-3.5" />
+                  <span>Update App Password</span>
+                </button>
+              </div>
+            )}
+
             {/* Overdue Catch-up Notice & Action */}
-            {isOverdue && (
+            {isOverdue && !smtpAuthInvalid && (
               <div className="mt-3 p-3 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fadeIn">
                 <div className="flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -521,14 +563,20 @@ export const ExportCenterModal: React.FC<ExportCenterModalProps> = ({
                 type="button"
                 onClick={() => setShowSmtpSetup(!showSmtpSetup)}
                 className={`px-3 py-2 rounded-lg font-semibold text-xs transition-colors flex items-center gap-1.5 ${
-                  isSmtpConfigured
+                  smtpAuthInvalid
+                    ? 'bg-rose-500/25 text-rose-200 border border-rose-400/60 hover:bg-rose-500/35'
+                    : isSmtpConfigured
                     ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                     : 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
                 }`}
               >
                 <Key className="w-3.5 h-3.5" />
                 <span>
-                  {isSmtpConfigured ? 'Gmail Connected' : 'Setup Gmail Delivery'}
+                  {smtpAuthInvalid
+                    ? 'Reconnect Gmail'
+                    : isSmtpConfigured
+                    ? 'Gmail Connected'
+                    : 'Setup Gmail Delivery'}
                 </span>
               </button>
             </div>

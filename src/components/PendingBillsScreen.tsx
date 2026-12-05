@@ -4,6 +4,7 @@ import { Invoice } from '../types';
 import { formatCurrency, formatDate } from '../utils/format';
 import { downloadRootPendingBillsCsv } from '../utils/exportBills';
 import { printRootPendingBills } from '../utils/printPendingBills';
+import { useAuth } from '../context/AuthContext';
 
 interface PendingBillsScreenProps {
   invoices: Invoice[];
@@ -20,6 +21,10 @@ export const PendingBillsScreen: React.FC<PendingBillsScreenProps> = ({
   onQuickPayment,
   onOpenDownloadModal,
 }) => {
+  const { hasActionAccess } = useAuth();
+  const canRecordPayment = hasActionAccess('canRecordPayment');
+  const canExportReports = hasActionAccess('canExportReports');
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoot, setSelectedRoot] = useState<string>('All');
   const [pendingFilter, setPendingFilter] = useState<'ALL_PENDING' | 'PENDING_ONLY' | 'PART_PAID_ONLY'>('ALL_PENDING');
@@ -150,25 +155,29 @@ export const PendingBillsScreen: React.FC<PendingBillsScreenProps> = ({
               ))}
             </select>
 
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs"
-              title="Print pending bills statement"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
-            </button>
+            {canExportReports && (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs"
+                  title="Print pending bills statement"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs"
-              title="Download pending bills formatted: SL.NO, Bill No, Bill Date, Amount paid, P/F, Bill Amount"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors flex items-center gap-1.5 shadow-2xs"
+                  title="Download pending bills formatted: SL.NO, Bill No, Bill Date, Amount paid, P/F, Bill Amount"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -236,17 +245,19 @@ export const PendingBillsScreen: React.FC<PendingBillsScreenProps> = ({
               {/* Action Button */}
               <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                 <span className="text-xs text-slate-400">Click to view breakdown</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onQuickPayment(invoice.billNo);
-                  }}
-                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>Record Payment</span>
-                </button>
+                {canRecordPayment && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onQuickPayment(invoice.billNo);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Record Payment</span>
+                  </button>
+                )}
               </div>
             </div>
           ))

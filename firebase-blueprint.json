@@ -23,6 +23,10 @@
           "enum": ["admin", "manager", "staff"],
           "description": "Authorization level within Vijaya Agencies"
         },
+        "permissions": {
+          "type": "object",
+          "description": "Granular per-user tab visibility and edit/delete action permissions configured by admin"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

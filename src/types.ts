@@ -68,6 +68,35 @@ export interface AuthState {
   token: string | null;
 }
 
+export type UserRole = 'admin' | 'manager' | 'staff';
+
+export interface UserTabPermissions {
+  home: boolean;
+  all_bills: boolean;
+  pending_bills: boolean;
+  add_invoice: boolean;
+  add_payment: boolean;
+  root_pending: boolean;
+  dashboard: boolean;
+  app_management: boolean;
+}
+
+export interface UserActionPermissions {
+  canEditInvoice: boolean;
+  canDeleteInvoice: boolean;
+  canBulkDeletePaid: boolean;
+  canDeleteAllInvoices: boolean;
+  canAddInvoice: boolean;
+  canRecordPayment: boolean;
+  canManageRoots: boolean;
+  canExportReports: boolean;
+}
+
+export interface UserPermissions {
+  tabs: UserTabPermissions;
+  actions: UserActionPermissions;
+}
+
 export type ActiveScreen = 
   | 'home'
   | 'all_bills'

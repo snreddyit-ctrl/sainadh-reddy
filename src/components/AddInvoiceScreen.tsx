@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PlusCircle, CheckCircle2, AlertCircle, Calendar, Hash, MapPin, Plus, Settings } from 'lucide-react';
 import { Invoice } from '../types';
 import { calculateInvoiceCalculations, formatCurrency, getTodayDateString, validateBillNumber } from '../utils/format';
+import { useAuth } from '../context/AuthContext';
 
 interface AddInvoiceScreenProps {
   roots: string[];
@@ -26,6 +27,10 @@ export const AddInvoiceScreen: React.FC<AddInvoiceScreenProps> = ({
   onNavigateToBills,
   onOpenManageRoots,
 }) => {
+  const { hasActionAccess } = useAuth();
+  const canAddInvoice = hasActionAccess('canAddInvoice');
+  const canManageRoots = hasActionAccess('canManageRoots');
+
   const [billNo, setBillNo] = useState('');
   const [root, setRoot] = useState(roots[0] || '');
 
@@ -227,29 +232,31 @@ export const AddInvoiceScreen: React.FC<AddInvoiceScreenProps> = ({
               <label htmlFor="root" className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
                 Root <span className="text-red-500">*</span>
               </label>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsAddingCustomRoot(!isAddingCustomRoot)}
-                  className="text-xs font-semibold text-blue-700 hover:underline flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Add Root</span>
-                </button>
-                {onOpenManageRoots && (
+              {canManageRoots && (
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={onOpenManageRoots}
-                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline flex items-center gap-1"
+                    onClick={() => setIsAddingCustomRoot(!isAddingCustomRoot)}
+                    className="text-xs font-semibold text-blue-700 hover:underline flex items-center gap-1"
                   >
-                    <Settings className="w-3 h-3" />
-                    <span>Manage</span>
+                    <Plus className="w-3 h-3" />
+                    <span>Add Root</span>
                   </button>
-                )}
-              </div>
+                  {onOpenManageRoots && (
+                    <button
+                      type="button"
+                      onClick={onOpenManageRoots}
+                      className="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline flex items-center gap-1"
+                    >
+                      <Settings className="w-3 h-3" />
+                      <span>Manage</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            {isAddingCustomRoot && (
+            {canManageRoots && isAddingCustomRoot && (
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl mb-2.5 flex items-center gap-2">
                 <input
                   type="text"
@@ -380,11 +387,17 @@ export const AddInvoiceScreen: React.FC<AddInvoiceScreenProps> = ({
           </div>
         </div>
 
+        {!canAddInvoice && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">
+            You do not have permission to create or save new invoices. Please contact your administrator.
+          </div>
+        )}
+
         {/* Submit Button */}
         <button
           type="submit"
           id="save-invoice-btn"
-          disabled={isSubmitting}
+          disabled={isSubmitting || !canAddInvoice}
           className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-blue-100 transition-all active:scale-95 uppercase tracking-wide text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isSubmitting ? (
