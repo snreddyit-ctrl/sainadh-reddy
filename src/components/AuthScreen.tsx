@@ -15,7 +15,6 @@ import {
   Sparkles,
   LogIn,
   UserPlus,
-  Zap,
   X,
   HelpCircle,
 } from 'lucide-react';
@@ -77,12 +76,6 @@ export const AuthScreen: React.FC = () => {
       // ignore
     }
   }, []);
-
-  const handleQuickFillAdmin = () => {
-    setEmail(MASTER_ADMIN_EMAIL);
-    setError(null);
-    setInfoMessage('Master Admin email filled. Please enter your password.');
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -549,18 +542,6 @@ export const AuthScreen: React.FC = () => {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-slate-200">Email Address</label>
-                    {/* User-friendly Quick Fill for Master Admin */}
-                    {mode === 'login' && email !== MASTER_ADMIN_EMAIL && (
-                      <button
-                        type="button"
-                        onClick={handleQuickFillAdmin}
-                        className="text-[10px] text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/30 hover:bg-amber-500/20 transition-all cursor-pointer"
-                        title="Click to quickly fill Master Admin email"
-                      >
-                        <Zap className="w-3 h-3 text-amber-400" />
-                        <span>Autofill Admin</span>
-                      </button>
-                    )}
                   </div>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-amber-400/80 absolute left-3.5 top-3" />
