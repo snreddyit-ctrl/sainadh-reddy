@@ -1,5 +1,5 @@
 import { Invoice } from '../types';
-import { formatDate } from './format';
+import { formatDate, calculateDueDays } from './format';
 import { getPFStatus } from './printPendingBills';
 
 /**
@@ -40,12 +40,14 @@ export function downloadRootPendingBillsCsv(
   // Exact Requested CSV Headers:
   // SL.NO, Bill No, Bill Date, Amount paid, P/F, Bill Amount
   const headers = isAll
-    ? ['SL.NO', 'Root', 'Bill No', 'Bill Date', 'Amount paid', 'P/F', 'Bill Amount', 'Amount Pending']
-    : ['SL.NO', 'Bill No', 'Bill Date', 'Amount paid', 'P/F', 'Bill Amount', 'Amount Pending'];
+    ? ['SL.NO', 'Root', 'Bill No', 'Bill Date', 'Due Days', 'Amount paid', 'P/F', 'Bill Amount', 'Amount Pending']
+    : ['SL.NO', 'Bill No', 'Bill Date', 'Due Days', 'Amount paid', 'P/F', 'Bill Amount', 'Amount Pending'];
 
   const rows = pendingInvoices.map((inv, idx) => {
     const slNo = idx + 1;
     const billDateFormatted = formatDate(inv.billDate) || inv.billDate;
+    const dueDays = calculateDueDays(inv.billDate);
+    const dueDaysVal = dueDays !== null ? dueDays : '';
     const pf = getPFStatus(inv);
 
     if (isAll) {
@@ -54,6 +56,7 @@ export function downloadRootPendingBillsCsv(
         `"${inv.root.replace(/"/g, '""')}"`,
         `"${inv.billNo}"`,
         `"${billDateFormatted}"`,
+        dueDaysVal,
         inv.amountPaid,
         `"${pf}"`,
         inv.billAmount,
@@ -64,6 +67,7 @@ export function downloadRootPendingBillsCsv(
       slNo,
       `"${inv.billNo}"`,
       `"${billDateFormatted}"`,
+      dueDaysVal,
       inv.amountPaid,
       `"${pf}"`,
       inv.billAmount,
@@ -73,8 +77,8 @@ export function downloadRootPendingBillsCsv(
 
   // Total Summary Row
   const totalRow = isAll
-    ? `Total,,,${totalPaid},,${totalBilled},${totalPending}`
-    : `Total,,,${totalPaid},,${totalBilled},${totalPending}`;
+    ? `Total,,,,,${totalPaid},,${totalBilled},${totalPending}`
+    : `Total,,,,${totalPaid},,${totalBilled},${totalPending}`;
 
   const csvContent = [
     headers.join(','),
@@ -128,22 +132,24 @@ export async function copyRootPendingBillsToClipboard(
   const totalPending = pendingInvoices.reduce((sum, i) => sum + (Number(i.amountPending) || 0), 0);
 
   const headers = isAll
-    ? 'SL.NO\tRoot\tBill No\tBill Date\tAmount paid\tP/F\tBill Amount\tAmount Pending'
-    : 'SL.NO\tBill No\tBill Date\tAmount paid\tP/F\tBill Amount\tAmount Pending';
+    ? 'SL.NO\tRoot\tBill No\tBill Date\tDue Days\tAmount paid\tP/F\tBill Amount\tAmount Pending'
+    : 'SL.NO\tBill No\tBill Date\tDue Days\tAmount paid\tP/F\tBill Amount\tAmount Pending';
 
   const rows = pendingInvoices.map((inv, idx) => {
     const slNo = idx + 1;
     const billDateFormatted = formatDate(inv.billDate) || inv.billDate;
+    const dueDays = calculateDueDays(inv.billDate);
+    const dueDaysVal = dueDays !== null ? dueDays : '';
     const pf = getPFStatus(inv);
     if (isAll) {
-      return `${slNo}\t${inv.root}\t${inv.billNo}\t${billDateFormatted}\t${inv.amountPaid}\t${pf}\t${inv.billAmount}\t${inv.amountPending}`;
+      return `${slNo}\t${inv.root}\t${inv.billNo}\t${billDateFormatted}\t${dueDaysVal}\t${inv.amountPaid}\t${pf}\t${inv.billAmount}\t${inv.amountPending}`;
     }
-    return `${slNo}\t${inv.billNo}\t${billDateFormatted}\t${inv.amountPaid}\t${pf}\t${inv.billAmount}\t${inv.amountPending}`;
+    return `${slNo}\t${inv.billNo}\t${billDateFormatted}\t${dueDaysVal}\t${inv.amountPaid}\t${pf}\t${inv.billAmount}\t${inv.amountPending}`;
   });
 
   const totalRow = isAll
-    ? `Total\t\t\t\t${totalPaid}\t\t${totalBilled}\t${totalPending}`
-    : `Total\t\t\t${totalPaid}\t\t${totalBilled}\t${totalPending}`;
+    ? `Total\t\t\t\t\t${totalPaid}\t\t${totalBilled}\t${totalPending}`
+    : `Total\t\t\t\t${totalPaid}\t\t${totalBilled}\t${totalPending}`;
 
   const textContent = `${headers}\n${rows.join('\n')}\n\n${totalRow}`;
 

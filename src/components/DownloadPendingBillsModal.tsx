@@ -10,7 +10,7 @@ import {
   ArrowDownToLine,
 } from 'lucide-react';
 import { Invoice } from '../types';
-import { formatCurrency, formatDate } from '../utils/format';
+import { formatCurrency, formatDate, calculateDueDays } from '../utils/format';
 import { downloadRootPendingBillsCsv, copyRootPendingBillsToClipboard } from '../utils/exportBills';
 import { printRootPendingBills, getPFStatus } from '../utils/printPendingBills';
 
@@ -88,7 +88,7 @@ export const DownloadPendingBillsModal: React.FC<DownloadPendingBillsModalProps>
             <div>
               <h3 className="font-bold text-white text-base">Print & Download Root-Wise Pending Bills</h3>
               <p className="text-xs text-blue-100">
-                Format: <strong>SL.NO • Bill No • Bill Date • Amount Paid • P/F • Bill Amount</strong>
+                Format: <strong>SL.NO • Bill No • Bill Date • Due Days • Amount Paid • P/F • Bill Amount</strong>
               </p>
             </div>
           </div>
@@ -208,6 +208,7 @@ export const DownloadPendingBillsModal: React.FC<DownloadPendingBillsModalProps>
                       {isAll && <th className="py-2.5 px-3">Root</th>}
                       <th className="py-2.5 px-3 text-center">Bill No</th>
                       <th className="py-2.5 px-3 text-center">Bill Date</th>
+                      <th className="py-2.5 px-3 text-center">Due Days</th>
                       <th className="py-2.5 px-3 text-right">Amount Paid</th>
                       <th className="py-2.5 px-3 text-center w-14">P/F</th>
                       <th className="py-2.5 px-3 text-right">Bill Amount</th>
@@ -217,12 +218,27 @@ export const DownloadPendingBillsModal: React.FC<DownloadPendingBillsModalProps>
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {pendingInvoices.map((inv, idx) => {
                       const pf = getPFStatus(inv);
+                      const dueDays = calculateDueDays(inv.billDate);
+                      const dueDaysText = dueDays !== null ? `${dueDays} ${dueDays === 1 ? 'Day' : 'Days'}` : '-';
+                      const dueDaysBadgeClass =
+                        dueDays !== null && dueDays >= 30
+                          ? 'bg-red-50 text-red-700 border-red-200'
+                          : dueDays !== null && dueDays >= 15
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200';
                       return (
                         <tr key={`${inv.billNo}-${idx}`} className="hover:bg-blue-50/40 transition-colors">
                           <td className="py-2.5 px-3 text-center font-medium text-slate-500">{idx + 1}</td>
                           {isAll && <td className="py-2.5 px-3 font-semibold text-slate-700">{inv.root}</td>}
                           <td className="py-2.5 px-3 text-center font-bold text-slate-900">{inv.billNo}</td>
                           <td className="py-2.5 px-3 text-center text-slate-600">{formatDate(inv.billDate)}</td>
+                          <td className="py-2.5 px-3 text-center">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold whitespace-nowrap ${dueDaysBadgeClass}`}
+                            >
+                              {dueDaysText}
+                            </span>
+                          </td>
                           <td className="py-2.5 px-3 text-right font-semibold text-emerald-600">
                             {formatCurrency(inv.amountPaid)}
                           </td>
@@ -249,7 +265,7 @@ export const DownloadPendingBillsModal: React.FC<DownloadPendingBillsModalProps>
                   </tbody>
                   <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-slate-900 text-xs">
                     <tr>
-                      <td colSpan={isAll ? 4 : 3} className="py-3 px-3">
+                      <td colSpan={isAll ? 5 : 4} className="py-3 px-3">
                         TOTAL ({pendingInvoices.length} BILLS)
                       </td>
                       <td className="py-3 px-3 text-right text-emerald-700">{formatCurrency(totalPaid)}</td>

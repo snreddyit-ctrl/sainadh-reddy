@@ -1,5 +1,5 @@
 import { Invoice } from '../types';
-import { formatCurrency, formatDate } from './format';
+import { formatCurrency, formatDate, calculateDueDays } from './format';
 
 /**
  * Helper to determine P/F status
@@ -67,6 +67,14 @@ export function printRootPendingBills(rootName: string, invoices: Invoice[]) {
     .map((inv, index) => {
       const slNo = index + 1;
       const billDate = formatDate(inv.billDate) || inv.billDate;
+      const dueDays = calculateDueDays(inv.billDate, now);
+      const dueDaysText = dueDays !== null ? `${dueDays} ${dueDays === 1 ? 'Day' : 'Days'}` : '-';
+      const dueDaysColor =
+        dueDays !== null && dueDays >= 30
+          ? '#b91c1c'
+          : dueDays !== null && dueDays >= 15
+          ? '#b45309'
+          : '#0f172a';
 
       return `
         <tr>
@@ -74,6 +82,7 @@ export function printRootPendingBills(rootName: string, invoices: Invoice[]) {
           ${isAll ? `<td style="font-weight: 600;">${escapeHtml(inv.root)}</td>` : ''}
           <td style="font-weight: 700; text-align: center;">${escapeHtml(inv.billNo)}</td>
           <td style="text-align: center;">${escapeHtml(billDate)}</td>
+          <td style="text-align: center; font-weight: 700; color: ${dueDaysColor}; white-space: nowrap;">${escapeHtml(dueDaysText)}</td>
           <td style="text-align: right; font-weight: 700;">${formatCurrency(inv.billAmount)}</td>
           <td style="text-align: right; color: #047857;">${formatCurrency(inv.amountPaid)}</td>
           <td style="text-align: right; color: #b91c1c; font-weight: 700;">${formatCurrency(inv.amountPending)}</td>
@@ -257,6 +266,7 @@ export function printRootPendingBills(rootName: string, invoices: Invoice[]) {
         ${isAll ? '<th style="text-align: left; width: 110px;">Root</th>' : ''}
         <th style="text-align: center; width: 75px;">Bill No</th>
         <th style="text-align: center; width: 80px;">Bill Date</th>
+        <th style="text-align: center; width: 62px;">Due Days</th>
         <th style="text-align: right; width: 90px;">Bill Amount</th>
         <th style="text-align: right; width: 85px;">Amount Paid</th>
         <th style="text-align: right; width: 95px;">Amount Pending</th>
@@ -268,7 +278,7 @@ export function printRootPendingBills(rootName: string, invoices: Invoice[]) {
     </tbody>
     <tfoot>
       <tr class="tfoot-row">
-        <td colspan="${isAll ? 4 : 3}" style="text-align: left;">TOTAL (${pendingInvoices.length} BILLS)</td>
+        <td colspan="${isAll ? 5 : 4}" style="text-align: left;">TOTAL (${pendingInvoices.length} BILLS)</td>
         <td style="text-align: right;">${formatCurrency(totalBilled)}</td>
         <td style="text-align: right; color: #047857;">${formatCurrency(totalPaid)}</td>
         <td style="text-align: right; color: #b91c1c;">${formatCurrency(totalPending)}</td>

@@ -89,3 +89,57 @@ export function getTodayDateString(): string {
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
+
+/**
+ * Calculate due days from invoice billDate to current date (today - billDate)
+ */
+export function calculateDueDays(dateString: string, referenceDate: Date = new Date()): number | null {
+  if (!dateString || typeof dateString !== 'string') return null;
+
+  const trimmed = dateString.trim();
+  if (!trimmed) return null;
+
+  let billDateMidnight: Date | null = null;
+
+  // Handle YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss...
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(trimmed);
+  if (isoMatch) {
+    const year = parseInt(isoMatch[1], 10);
+    const month = parseInt(isoMatch[2], 10) - 1;
+    const day = parseInt(isoMatch[3], 10);
+    const d = new Date(year, month, day);
+    if (!isNaN(d.getTime())) {
+      billDateMidnight = d;
+    }
+  } else {
+    // Handle DD/MM/YYYY or DD-MM-YYYY
+    const dmyMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(trimmed);
+    if (dmyMatch) {
+      const day = parseInt(dmyMatch[1], 10);
+      const month = parseInt(dmyMatch[2], 10) - 1;
+      const year = parseInt(dmyMatch[3], 10);
+      const d = new Date(year, month, day);
+      if (!isNaN(d.getTime())) {
+        billDateMidnight = d;
+      }
+    } else {
+      const parsed = new Date(trimmed);
+      if (!isNaN(parsed.getTime())) {
+        billDateMidnight = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+      }
+    }
+  }
+
+  if (!billDateMidnight) return null;
+
+  const todayMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  const diffMs = todayMidnight.getTime() - billDateMidnight.getTime();
+  const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+  return Math.max(0, diffDays);
+}
+
